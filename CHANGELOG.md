@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-01
+
+- Append collision-free aliases when accepting table completions.
+- Edit result cells locally and show totals for the selected filtered column.
+
 ## [0.2.10] - 2026-12-01
 
 - Qualify column completions with their query alias and number duplicate automatic aliases.
