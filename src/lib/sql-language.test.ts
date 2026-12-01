@@ -14,6 +14,11 @@ describe("SQL suggestion ranking", () => {
 });
 
 describe("automatic SQL aliases", () => {
+  it("numbers repeated initials across JOIN lines and resets after a statement", () => {
+    expect(automaticTableAlias("SELECT * FROM dbo.TBLISEMRI t\nJOIN dbo.TBLSTHAR ")).toBe("T2");
+    expect(automaticTableAlias("SELECT * FROM dbo.TBLISEMRI T\nJOIN dbo.TBLSTHAR t2 ON 1=1\nJOIN dbo.TBLSTSABIT ")).toBe("T3");
+    expect(automaticTableAlias("SELECT * FROM dbo.TBLISEMRI T;\nSELECT * FROM dbo.TBLSTHAR ")).toBe("T");
+  });
   it("uses the first letter of a table", () => {
     expect(automaticTableAlias("SELECT * FROM Orders ")).toBe("O");
     expect(automaticTableAlias("LEFT JOIN dbo.TBLSTHAR ")).toBe("T");

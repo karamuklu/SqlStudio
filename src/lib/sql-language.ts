@@ -79,10 +79,16 @@ export function automaticTableAlias(lineBeforeCursor: string): string | null {
   if (!match) return null;
   const tableName = identifierParts(match[1]).at(-1) ?? "";
   const firstLetter = tableName.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/u)?.[0];
-  return firstLetter?.toLocaleUpperCase("tr") ?? null;
+  if (!firstLetter) return null;
+  const base = firstLetter.toLocaleUpperCase("tr");
+  const previousSql = lineBeforeCursor.slice(0, match.index).split(/;|^\s*GO\s*$/im).at(-1) ?? "";
+  const usedAliases = extractTableReferences(previousSql, false);
+  let alias = base;
+  for (let suffix = 2; usedAliases.has(alias.toUpperCase()); suffix++) alias = base + suffix;
+  return alias;
 }
 
-export function extractTableReferences(sql: string) {
+export function extractTableReferences(sql: string, includeImplicit = true) {
   const references = new Map<string, SqlTableReference>();
   const expression = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})(?:(?:(?<=\])\s*|\s+)(?:AS\s+)?(${aliasIdentifier}))?`, "giu");
   for (const match of sql.matchAll(expression)) {
@@ -92,7 +98,8 @@ export function extractTableReferences(sql: string) {
     const reference = { schema, name };
     const candidate = match[2] ? unquoteIdentifier(match[2]).toLocaleUpperCase("en-US") : "";
     if (candidate && !reservedAliases.has(candidate)) references.set(candidate, reference);
-    references.set(name.toLocaleUpperCase("en-US"), reference);
+    const implicit = name.toLocaleUpperCase("en-US");
+    if (includeImplicit && !references.has(implicit)) references.set(implicit, reference);
   }
   return references;
 }
@@ -213,6 +220,26 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       }));
       if (expectsObject || expectsExecutable) return { suggestions: objectSuggestions };
 
+      const sql = model.getValue();
+      const candidates = word.word ? (await Promise.all(
+        [...extractTableReferences(sql, false)].map(async ([alias]) => {
+          const object = resolveAliasObject(sql, alias, objects);
+          if (!object) return [];
+          const columns = object.columns?.length ? object.columns : await columnResolver(object);
+          return columns.map((column) => ({ alias, column }));
+        }),
+      )).flat() : [];
+      const fields = rankSqlCompletions(candidates, word.word, (field) => field.column).map(({ alias, column }, index) => {
+        const qualified = formatSqlIdentifier(alias) + "." + formatSqlIdentifier(column);
+        return {
+          label: qualified,
+          insertText: qualified,
+          filterText: word.word,
+          sortText: "0" + String(index).padStart(8, "0"),
+          kind: monaco.languages.CompletionItemKind.Field,
+          range,
+        };
+      });
       const keywordSuggestions = sqlKeywords.map((keyword) => ({
         label: keyword,
         kind: monaco.languages.CompletionItemKind.Keyword,
@@ -221,8 +248,8 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       }));
       return {
         suggestions: [
+          ...fields,
           ...keywordSuggestions,
-          ...objectSuggestions,
           {
             label: "SELECT TOP 100",
             kind: monaco.languages.CompletionItemKind.Snippet,
