@@ -50,7 +50,7 @@ interface StudioState {
   setActiveDatabase: (database: string) => Promise<void>;
   loadDatabaseObjects: (database: string, force?: boolean) => Promise<void>;
   loadObjectChildren: (database: string, schema: string, objectName: string, force?: boolean) => Promise<DatabaseObject[]>;
-  openObjectDefinition: (identifier: string) => Promise<void>;
+  openObjectDefinition: (identifier: string, database?: string) => Promise<void>;
   refreshExplorer: () => Promise<void>;
   runActiveQuery: () => Promise<void>;
 }
@@ -142,7 +142,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set((current) => ({ explorerLoadingObjects: current.explorerLoadingObjects.filter((item) => item !== key) }));
     }
   },
-  openObjectDefinition: async (identifier) => {
+  openObjectDefinition: async (identifier, database) => {
     const state = get();
     if (!state.activeConnectionRequest) {
       set({ statusMessage: "Tanımı açmak için önce bağlantı seçin" });
@@ -150,7 +150,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     set({ statusMessage: `${identifier} tanımı açılıyor…` });
     try {
-      const object = await connectionApi.objectDefinition(state.activeConnectionRequest, state.activeDatabase, identifier);
+      const object = await connectionApi.objectDefinition(state.activeConnectionRequest, database ?? state.activeDatabase, identifier);
       const id = `definition-${crypto.randomUUID()}`;
       const title = `${object.schema}.${object.name}.sql`;
       set((current) => ({

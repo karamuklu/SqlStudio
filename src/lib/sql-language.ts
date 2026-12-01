@@ -26,10 +26,16 @@ const sqlKeywords = [
 ];
 
 const reservedAliases = new Set(sqlKeywords.flatMap((keyword) => keyword.split(" ")));
-const identifier = String.raw`(?:\[[^\]]+\]|[A-Za-z_#][\w$#]*)(?:\s*\.\s*(?:\[[^\]]+\]|[A-Za-z_#][\w$#]*))*`;
-const aliasIdentifier = String.raw`(?:\[[^\]]+\]|[A-Za-z_#][\w$#]*)`;
+const aliasIdentifier = String.raw`(?:\[(?:[^\]]|\]\])*\]|[\p{L}_#][\p{L}\p{M}\p{N}_$#]*)`;
+const identifier = aliasIdentifier + String.raw`(?:\s*\.\s*` + aliasIdentifier + ")*";
+const unquoteIdentifier = (value: string) => value.startsWith("[") ? value.slice(1, -1).replaceAll("]]", "]") : value;
+const identifierParts = (value: string) => (value.match(new RegExp(aliasIdentifier, "gu")) ?? []).map(unquoteIdentifier);
 
-const cleanIdentifier = (value: string) => value.replaceAll("[", "").replaceAll("]", "").replace(/\s/g, "");
+export function formatSqlIdentifier(value: string) {
+  return /^[A-Za-z_#][A-Za-z0-9_$#]*$/.test(value) && !reservedAliases.has(value.toUpperCase())
+    ? value
+    : "[" + value.replaceAll("]", "]]") + "]";
+}
 
 export interface SqlTableReference {
   schema?: string;
@@ -37,22 +43,22 @@ export interface SqlTableReference {
 }
 
 export function automaticTableAlias(lineBeforeCursor: string): string | null {
-  const match = lineBeforeCursor.match(new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})\s+$`, "i"));
+  const match = lineBeforeCursor.match(new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})\s+$`, "iu"));
   if (!match) return null;
-  const tableName = cleanIdentifier(match[1]).split(".").at(-1) ?? "";
+  const tableName = identifierParts(match[1]).at(-1) ?? "";
   const firstLetter = tableName.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/u)?.[0];
   return firstLetter?.toLocaleUpperCase("tr") ?? null;
 }
 
 export function extractTableReferences(sql: string) {
   const references = new Map<string, SqlTableReference>();
-  const expression = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})(?:\s+(?:AS\s+)?(${aliasIdentifier}))?`, "gi");
+  const expression = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})(?:\s+(?:AS\s+)?(${aliasIdentifier}))?`, "giu");
   for (const match of sql.matchAll(expression)) {
-    const parts = cleanIdentifier(match[1]).split(".");
+    const parts = identifierParts(match[1]);
     const name = parts.at(-1) ?? "";
     const schema = parts.length > 1 ? parts.at(-2) : undefined;
     const reference = { schema, name };
-    const candidate = match[2] ? cleanIdentifier(match[2]).toLocaleUpperCase("en-US") : "";
+    const candidate = match[2] ? unquoteIdentifier(match[2]).toLocaleUpperCase("en-US") : "";
     if (candidate && !reservedAliases.has(candidate)) references.set(candidate, reference);
     references.set(name.toLocaleUpperCase("en-US"), reference);
   }
@@ -64,7 +70,7 @@ export function extractTableAliases(sql: string) {
 }
 
 export function resolveAliasObject(sql: string, alias: string, objects: SqlObjectMetadata[]) {
-  const reference = extractTableReferences(sql).get(cleanIdentifier(alias).toLocaleUpperCase("en-US"));
+  const reference = extractTableReferences(sql).get(unquoteIdentifier(alias).toLocaleUpperCase("en-US"));
   if (!reference) return undefined;
   const candidates = objects.filter((object) =>
     (object.kind === "table" || object.kind === "view")
@@ -83,15 +89,12 @@ export function definitionTargetAtOffset(sql: string, offset: number): string | 
   const line = sql.slice(lineStart, lineEnd);
   const column = boundedOffset - lineStart;
   const beforeCursor = line.slice(0, column);
-  const execMatch = beforeCursor.match(new RegExp(String.raw`\bEXEC(?:UTE)?\s+(${identifier})\s*(?:[^\n]*)$`, "i"));
-  if (execMatch) return cleanIdentifier(execMatch[1]);
+  const execMatch = beforeCursor.match(new RegExp(String.raw`\bEXEC(?:UTE)?\s+(${identifier})\s*(?:[^\n]*)$`, "iu"));
+  if (execMatch) return identifierParts(execMatch[1]).map(formatSqlIdentifier).join(".");
 
-  let start = column;
-  let end = column;
-  while (start > 0 && /[\w$#.[\]]/.test(line[start - 1])) start -= 1;
-  while (end < line.length && /[\w$#.[\]]/.test(line[end])) end += 1;
-  const candidate = cleanIdentifier(line.slice(start, end));
-  return candidate && /[A-Za-z_#]/.test(candidate) ? candidate : null;
+  const candidate = [...line.matchAll(new RegExp(identifier, "gu"))]
+    .find((match) => match.index <= column && column <= match.index + match[0].length);
+  return candidate ? identifierParts(candidate[0]).map(formatSqlIdentifier).join(".") : null;
 }
 
 export function registerSqlCompletionProvider(monaco: Monaco) {
@@ -112,7 +115,8 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
         endColumn: word.endColumn,
       };
       const objects = metadataResolver();
-      const aliasAccess = textBeforeCursor.match(/([A-Za-z_#][\w$#]*)\.([A-Za-z_#\w$]*)$/);
+      const objectContext = textBeforeCursor.match(/\b(EXEC(?:UTE)?|FROM|JOIN|UPDATE|INTO)[ \t]+((?:[\p{L}\p{M}\p{N}_.$#]|\[(?:[^\]\n]|\]\])*\]|\[[^\]\n]*)*)$/iu);
+      const aliasAccess = objectContext ? null : textBeforeCursor.match(new RegExp("(" + aliasIdentifier + ")" + String.raw`\s*\.\s*([\p{L}\p{M}\p{N}_$#]*)$`, "u"));
       if (aliasAccess) {
         const object = resolveAliasObject(model.getValue(), aliasAccess[1], objects);
         const columns = object ? (object.columns?.length ? object.columns : await columnResolver(object)) : [];
@@ -120,24 +124,30 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
           suggestions: columns.map((column) => ({
             label: column,
             kind: monaco.languages.CompletionItemKind.Field,
-            insertText: column,
+            insertText: formatSqlIdentifier(column),
             detail: object ? `${object.schema}.${object.name} column` : "Column",
             range,
           })),
         };
       }
 
-      const expectsExecutable = /\bEXEC(?:UTE)?\s+(?:\[[^]]*]|[\w.$#])*$/i.test(textBeforeCursor);
-      const expectsObject = /\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:\[[^]]*]|[\w.$#])*$/i.test(textBeforeCursor);
+      const expectsExecutable = /^EXEC/i.test(objectContext?.[1] ?? "");
+      const expectsObject = Boolean(objectContext) && !expectsExecutable;
+      const objectRange = objectContext
+        ? { ...range, startColumn: position.column - objectContext[2].length, endColumn: position.column }
+        : range;
       const candidateObjects = objects.filter((object) => expectsExecutable
         ? object.kind === "procedure"
         : object.kind === "table" || object.kind === "view" || object.kind === "function");
       const objectSuggestions = candidateObjects.map((object) => ({
         label: `${object.schema}.${object.name}`,
+        filterText: objectContext?.[2].includes("[")
+          ? [object.schema, object.name].map(formatSqlIdentifier).join(".")
+          : undefined,
         kind: object.kind === "procedure" || object.kind === "function" ? monaco.languages.CompletionItemKind.Function : monaco.languages.CompletionItemKind.Struct,
-        insertText: `${object.schema}.${object.name}`,
+        insertText: [object.schema, object.name].map(formatSqlIdentifier).join("."),
         detail: object.kind,
-        range,
+        range: objectRange,
       }));
       if (expectsObject || expectsExecutable) return { suggestions: objectSuggestions };
 

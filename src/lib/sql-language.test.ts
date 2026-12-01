@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { automaticTableAlias, definitionTargetAtOffset, extractTableAliases, extractTableReferences, resolveAliasObject } from "./sql-language";
+import { automaticTableAlias, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, resolveAliasObject } from "./sql-language";
 
 describe("automatic SQL aliases", () => {
   it("uses the first letter of a table", () => {
@@ -29,6 +29,21 @@ describe("automatic SQL aliases", () => {
       { schema: "sales", name: "Orders", kind: "table" as const },
     ];
     expect(resolveAliasObject("SELECT * FROM sales.Orders O WHERE O.", "O", objects)?.schema).toBe("sales");
+  });
+
+  it("resolves a JOIN alias without dropping spaces or punctuation in the table name", () => {
+    const orderDetails = { schema: "dbo", name: "Order Details", kind: "table" as const };
+    const sql = "SELECT * FROM dbo.Orders o JOIN dbo.[Order Details] od ON o.OrderID=od.or";
+    expect(resolveAliasObject(sql, "od", [orderDetails])).toBe(orderDetails);
+    expect(extractTableReferences("JOIN [satış].[Özel.Ürün]] Arşivi] AS [ür]").get("ÜR"))
+      .toEqual({ schema: "satış", name: "Özel.Ürün] Arşivi" });
+  });
+
+  it("quotes names with spaces, Turkish characters or closing brackets", () => {
+    expect(formatSqlIdentifier("Order Details")).toBe("[Order Details]");
+    expect(formatSqlIdentifier("Ürünler")).toBe("[Ürünler]");
+    expect(formatSqlIdentifier("Ürün]")).toBe("[Ürün]]]");
+    expect(formatSqlIdentifier("Orders")).toBe("Orders");
   });
 });
 

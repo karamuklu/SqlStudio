@@ -40,21 +40,34 @@ function Caret({ open }: { open: boolean }) {
   return open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />;
 }
 
-function ObjectLeaf({ item, depth, icon: ItemIcon }: { item: DatabaseObject; depth: number; icon: Icon }) {
+function ObjectLeaf({ item, depth, icon: ItemIcon, onOpen }: { item: DatabaseObject; depth: number; icon: Icon; onOpen?: () => void }) {
   const displayName = item.parentName ? item.name : `${item.schema}.${item.name}`;
+  if (onOpen) return <li>
+    <button type="button" className="flex h-6 min-w-max w-full items-center gap-1 pr-2 text-left hover:bg-elevated" style={{ paddingLeft: depth * 18 + 4 }}
+      title="Double-click to open trigger definition" onDoubleClick={onOpen}
+      onKeyDown={(event) => { if (event.key === "Enter") onOpen(); }}>
+      <span className="w-3.5 shrink-0" /><ItemIcon className="h-3.5 w-3.5 shrink-0 text-blue-400" />
+      <span>{displayName}</span>{item.detail && <span className="ml-1 text-[10px] text-muted">{item.detail}</span>}
+    </button>
+  </li>;
   return <li className="flex h-6 min-w-max items-center gap-1 pr-2" style={{ paddingLeft: depth * 18 + 4 }} title={item.detail ? `${item.schema}.${item.name} — ${item.detail}` : `${item.schema}.${item.name}`}>
     <span className="w-3.5 shrink-0" /><ItemIcon className="h-3.5 w-3.5 shrink-0 text-blue-400" />
     <span className="truncate">{displayName}</span>{item.detail && <span className="ml-1 text-[10px] text-muted">{item.detail}</span>}
   </li>;
 }
 
-function DetailGroup({ label, icon: GroupIcon, items, depth }: { label: string; icon: Icon; items: DatabaseObject[]; depth: number }) {
+function DetailGroup({ label, icon: GroupIcon, items, depth, database }: { label: string; icon: Icon; items: DatabaseObject[]; depth: number; database?: string }) {
   const [open, setOpen] = useState(false);
+  const openDefinition = useStudioStore((state) => state.openObjectDefinition);
   return <li>
     <button type="button" onClick={() => setOpen((value) => !value)} className="flex h-6 min-w-max w-full items-center gap-1 pr-2 text-left hover:bg-elevated" style={{ paddingLeft: depth * 18 + 4 }}>
       <Caret open={open} /><GroupIcon className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span>{label}</span><span className="text-muted">({items.length})</span>
     </button>
-    {open && <ul>{items.map((item) => <ObjectLeaf key={`${item.kind}-${item.schema}-${item.parentName}-${item.name}`} item={item} depth={depth + 1} icon={GroupIcon} />)}</ul>}
+    {open && <ul>{items.map((item) => <ObjectLeaf key={`${item.kind}-${item.schema}-${item.parentName}-${item.name}`} item={item} depth={depth + 1} icon={GroupIcon}
+      onOpen={item.kind === "trigger" && database ? () => {
+        const identifier = [item.schema, item.name].map((part) => "[" + part.replaceAll("]", "]]") + "]").join(".");
+        void openDefinition(identifier, database);
+      } : undefined} />)}</ul>}
   </li>;
 }
 
@@ -74,7 +87,7 @@ function TableNode({ database, table, depth }: { database: string; table: Databa
     <button type="button" onClick={toggle} className="flex h-6 min-w-max w-full items-center gap-1 pr-2 text-left hover:bg-elevated" style={{ paddingLeft: depth * 18 + 4 }}>
       <Caret open={open} /><Table2 className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span>{table.schema}.{table.name}</span>{loading && <LoaderCircle className="ml-1 h-3 w-3 animate-spin text-muted" />}
     </button>
-    {open && (error ? <button type="button" onClick={() => void loadChildren(database, table.schema, table.name, true)} className="h-6 pl-16 text-[11px] text-red-400">Failed to load · Retry</button> : children ? <ul>{tableGroups.map((group) => <DetailGroup key={group.kind} label={group.label} icon={group.icon} items={children.filter((item) => item.kind === group.kind)} depth={depth + 1} />)}</ul> : <div className="h-6 pl-16 text-[11px] leading-6 text-muted">Loading details…</div>)}
+    {open && (error ? <button type="button" onClick={() => void loadChildren(database, table.schema, table.name, true)} className="h-6 pl-16 text-[11px] text-red-400">Failed to load · Retry</button> : children ? <ul>{tableGroups.map((group) => <DetailGroup key={group.kind} database={database} label={group.label} icon={group.icon} items={children.filter((item) => item.kind === group.kind)} depth={depth + 1} />)}</ul> : <div className="h-6 pl-16 text-[11px] leading-6 text-muted">Loading details…</div>)}
   </li>;
 }
 
