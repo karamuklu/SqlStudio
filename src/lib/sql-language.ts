@@ -27,8 +27,14 @@ const sqlKeywords = [
 
 const reservedAliases = new Set(sqlKeywords.flatMap((keyword) => keyword.split(" ")));
 const identifier = String.raw`(?:\[[^\]]+\]|[A-Za-z_#][\w$#]*)(?:\s*\.\s*(?:\[[^\]]+\]|[A-Za-z_#][\w$#]*))*`;
+const aliasIdentifier = String.raw`(?:\[[^\]]+\]|[A-Za-z_#][\w$#]*)`;
 
 const cleanIdentifier = (value: string) => value.replaceAll("[", "").replaceAll("]", "").replace(/\s/g, "");
+
+export interface SqlTableReference {
+  schema?: string;
+  name: string;
+}
 
 export function automaticTableAlias(lineBeforeCursor: string): string | null {
   const match = lineBeforeCursor.match(new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})\s+$`, "i"));
@@ -38,21 +44,35 @@ export function automaticTableAlias(lineBeforeCursor: string): string | null {
   return firstLetter?.toLocaleUpperCase("tr") ?? null;
 }
 
-export function extractTableAliases(sql: string) {
-  const aliases = new Map<string, string>();
-  const expression = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})(?:\s+(?:AS\s+)?([A-Za-z_#][\w$#]*))?`, "gi");
+export function extractTableReferences(sql: string) {
+  const references = new Map<string, SqlTableReference>();
+  const expression = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})(?:\s+(?:AS\s+)?(${aliasIdentifier}))?`, "gi");
   for (const match of sql.matchAll(expression)) {
-    const tableName = cleanIdentifier(match[1]).split(".").at(-1) ?? "";
-    const candidate = match[2]?.toLocaleUpperCase("en-US");
-    if (candidate && !reservedAliases.has(candidate)) aliases.set(candidate, tableName.toLocaleUpperCase("en-US"));
+    const parts = cleanIdentifier(match[1]).split(".");
+    const name = parts.at(-1) ?? "";
+    const schema = parts.length > 1 ? parts.at(-2) : undefined;
+    const reference = { schema, name };
+    const candidate = match[2] ? cleanIdentifier(match[2]).toLocaleUpperCase("en-US") : "";
+    if (candidate && !reservedAliases.has(candidate)) references.set(candidate, reference);
+    references.set(name.toLocaleUpperCase("en-US"), reference);
   }
-  return aliases;
+  return references;
 }
 
-function findReferencedObject(sql: string, alias: string, objects: SqlObjectMetadata[]) {
-  const tableName = extractTableAliases(sql).get(alias.toLocaleUpperCase("en-US"));
-  if (!tableName) return undefined;
-  return objects.find((object) => (object.kind === "table" || object.kind === "view") && object.name.toLocaleUpperCase("en-US") === tableName);
+export function extractTableAliases(sql: string) {
+  return new Map([...extractTableReferences(sql)].map(([alias, reference]) => [alias, reference.name.toLocaleUpperCase("en-US")]));
+}
+
+export function resolveAliasObject(sql: string, alias: string, objects: SqlObjectMetadata[]) {
+  const reference = extractTableReferences(sql).get(cleanIdentifier(alias).toLocaleUpperCase("en-US"));
+  if (!reference) return undefined;
+  const candidates = objects.filter((object) =>
+    (object.kind === "table" || object.kind === "view")
+    && object.name.localeCompare(reference.name, undefined, { sensitivity: "accent" }) === 0);
+  if (reference.schema) {
+    return candidates.find((object) => object.schema.localeCompare(reference.schema!, undefined, { sensitivity: "accent" }) === 0);
+  }
+  return candidates.find((object) => object.schema.toLocaleUpperCase("en-US") === "DBO") ?? candidates[0];
 }
 
 export function definitionTargetAtOffset(sql: string, offset: number): string | null {
@@ -94,7 +114,7 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       const objects = metadataResolver();
       const aliasAccess = textBeforeCursor.match(/([A-Za-z_#][\w$#]*)\.([A-Za-z_#\w$]*)$/);
       if (aliasAccess) {
-        const object = findReferencedObject(model.getValue(), aliasAccess[1], objects);
+        const object = resolveAliasObject(model.getValue(), aliasAccess[1], objects);
         const columns = object ? (object.columns?.length ? object.columns : await columnResolver(object)) : [];
         return {
           suggestions: columns.map((column) => ({
