@@ -102,7 +102,7 @@ export function QueryEditor() {
       <Editor
         beforeMount={configureMonaco}
         onMount={handleMount}
-        defaultLanguage="sql"
+        language="sql"
         value={activeTab?.content ?? ""}
         onChange={(value) => { if (activeTabId) updateQueryContent(activeTabId, value ?? ""); }}
         path={activeTabId || "empty-query"}
@@ -123,6 +123,7 @@ export function QueryEditor() {
           overviewRulerBorder: false,
           quickSuggestions: { other: true, comments: false, strings: false },
           suggestOnTriggerCharacters: true,
+          wordBasedSuggestions: "off",
           tabCompletion: "on",
         }}
       />

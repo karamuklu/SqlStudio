@@ -470,7 +470,7 @@ pub async fn load_object_children(
                               ELSE ''
                             END
                           + CASE WHEN c.is_nullable = 1 THEN ' NULL' ELSE ' NOT NULL' END
-                      ) AS detail,
+                      ) COLLATE DATABASE_DEFAULT AS detail,
                       c.column_id AS sort_order
                  FROM sys.columns c
                  INNER JOIN sys.objects o ON o.object_id = c.object_id
@@ -480,7 +480,7 @@ pub async fn load_object_children(
 
                UNION ALL
                SELECT CONVERT(nvarchar(128), s.name), CONVERT(nvarchar(128), kc.name), 'key',
-                      CONVERT(nvarchar(128), t.name), CONVERT(nvarchar(256), kc.type_desc), 10000
+                      CONVERT(nvarchar(128), t.name), CONVERT(nvarchar(256), kc.type_desc) COLLATE DATABASE_DEFAULT, 10000
                  FROM sys.key_constraints kc
                  INNER JOIN sys.tables t ON t.object_id = kc.parent_object_id
                  INNER JOIN sys.schemas s ON s.schema_id = t.schema_id
@@ -504,7 +504,7 @@ pub async fn load_object_children(
 
                UNION ALL
                SELECT CONVERT(nvarchar(128), s.name), CONVERT(nvarchar(128), i.name), 'index',
-                      CONVERT(nvarchar(128), t.name), CONVERT(nvarchar(256), i.type_desc), 20000 + i.index_id
+                      CONVERT(nvarchar(128), t.name), CONVERT(nvarchar(256), i.type_desc) COLLATE DATABASE_DEFAULT, 20000 + i.index_id
                  FROM sys.indexes i
                  INNER JOIN sys.tables t ON t.object_id = i.object_id
                  INNER JOIN sys.schemas s ON s.schema_id = t.schema_id

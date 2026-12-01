@@ -4,6 +4,13 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-01
+
+### Fixed
+
+- Load columns, indexes and triggers on SQL Server databases with mixed catalog collations.
+- Use SQL completions in every query tab and suppress document word suggestions.
+
 ## [0.2.5] - 2026-12-01
 
 ### Fixed
