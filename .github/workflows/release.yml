@@ -3,12 +3,19 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      repair_tag:
+        description: Existing Windows release tag whose update manifest needs direct download URLs
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   windows-release:
+    if: github.event_name == 'push'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,3 +40,21 @@ jobs:
           releaseDraft: false
           prerelease: false
           uploadUpdaterJson: true
+      - name: Use direct updater download URLs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_TAG: ${{ github.ref_name }}
+        run: ./.github/scripts/repair-updater.ps1
+
+  repair-updater:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Repair existing updater manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_TAG: ${{ inputs.repair_tag }}
+        run: ./.github/scripts/repair-updater.ps1
