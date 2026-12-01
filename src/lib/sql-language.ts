@@ -26,6 +26,11 @@ const sqlKeywords = [
 ];
 
 const reservedAliases = new Set(sqlKeywords.flatMap((keyword) => keyword.split(" ")));
+const sqlServerTypes = [
+  "bigint", "binary", "bit", "char", "date", "datetime", "datetime2", "datetimeoffset", "decimal",
+  "float", "int", "money", "nchar", "numeric", "nvarchar", "real", "smalldatetime", "smallint",
+  "smallmoney", "sql_variant", "time", "tinyint", "uniqueidentifier", "varbinary", "varchar", "xml",
+];
 const aliasIdentifier = String.raw`(?:\[(?:[^\]]|\]\])*\]|[\p{L}_#][\p{L}\p{M}\p{N}_$#]*)`;
 const identifier = aliasIdentifier + String.raw`(?:\s*\.\s*` + aliasIdentifier + ")*";
 const unquoteIdentifier = (value: string) => value.startsWith("[") ? value.slice(1, -1).replaceAll("]]", "]") : value;
@@ -35,6 +40,33 @@ export function formatSqlIdentifier(value: string) {
   return /^[A-Za-z_#][A-Za-z0-9_$#]*$/.test(value) && !reservedAliases.has(value.toUpperCase())
     ? value
     : "[" + value.replaceAll("]", "]]") + "]";
+}
+
+const normalizeCompletionName = (value: string) => value
+  .normalize("NFKD")
+  .toLocaleLowerCase("tr")
+  .replace(/ı/g, "i")
+  .replace(/[^\p{L}\p{N}]/gu, "");
+
+export function rankSqlCompletions<T>(items: readonly T[], query: string, getName: (item: T) => string): T[] {
+  const needle = normalizeCompletionName(query);
+  return items.flatMap((item) => {
+    const name = getName(item);
+    const normalized = normalizeCompletionName(name);
+    const quality = !needle ? 0 : normalized === needle ? 0 : normalized.startsWith(needle) ? 1 : normalized.includes(needle) ? 2 : -1;
+    return quality < 0 ? [] : [{ item, name, quality }];
+  }).sort((a, b) => a.quality - b.quality || a.name.length - b.name.length || a.name.localeCompare(b.name, "tr"))
+    .map(({ item }) => item);
+}
+
+export function declaredSqlVariables(sql: string) {
+  const batch = sql.split(/^[ \t]*GO(?:[ \t]+\d+)?[ \t]*$/im).at(-1) ?? "";
+  const code = batch.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]/g, " ");
+  const names = new Map<string, string>();
+  for (const declaration of code.matchAll(/\bDECLARE\s+(@[\p{L}_][\p{L}\p{M}\p{N}_$#]*)/giu)) {
+    names.set(declaration[1].toUpperCase(), declaration[1]);
+  }
+  return [...names.values()];
 }
 
 export interface SqlTableReference {
@@ -99,7 +131,7 @@ export function definitionTargetAtOffset(sql: string, offset: number): string | 
 
 export function registerSqlCompletionProvider(monaco: Monaco) {
   return monaco.languages.registerCompletionItemProvider("sql", {
-    triggerCharacters: [".", " "],
+    triggerCharacters: [".", " ", "@"],
     async provideCompletionItems(model, position) {
       const textBeforeCursor = model.getValueInRange({
         startLineNumber: 1,
@@ -114,6 +146,23 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
         startColumn: word.startColumn,
         endColumn: word.endColumn,
       };
+      const variablePrefix = textBeforeCursor.match(/(?:^|[^@\p{L}\p{N}_])(@[\p{L}\p{M}\p{N}_$#]*)$/u)?.[1];
+      const typePrefix = textBeforeCursor.match(/\bDECLARE[ \t]+@[\p{L}\p{M}\p{N}_$#]+[ \t]+([\p{L}\p{M}\p{N}_]*)$/iu)?.[1];
+      if (typePrefix !== undefined || (variablePrefix && !/\bDECLARE[ \t]+@[\p{L}\p{M}\p{N}_$#]*$/iu.test(textBeforeCursor))) {
+        const prefix = typePrefix ?? variablePrefix ?? "";
+        const isVariable = typePrefix === undefined;
+        const names = isVariable
+          ? declaredSqlVariables(textBeforeCursor.slice(0, -prefix.length))
+          : sqlServerTypes;
+        return { suggestions: rankSqlCompletions(names, prefix, (name) => name).map((name, index) => ({
+          label: name,
+          insertText: name,
+          filterText: prefix || name,
+          sortText: String(index).padStart(8, "0"),
+          kind: isVariable ? monaco.languages.CompletionItemKind.Variable : monaco.languages.CompletionItemKind.TypeParameter,
+          range: { ...range, startColumn: position.column - prefix.length },
+        })) };
+      }
       const objects = metadataResolver();
       const declaration = textBeforeCursor.match(new RegExp(
         "\\b(?:FROM|JOIN|UPDATE|INTO)\\s+" + identifier + "\\s+(?:AS\\s+)?(" + aliasIdentifier + ")[ \\t]*$", "iu",
@@ -127,8 +176,10 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
         const object = resolveAliasObject(model.getValue(), aliasAccess[1], objects);
         const columns = object ? (object.columns?.length ? object.columns : await columnResolver(object)) : [];
         return {
-          suggestions: columns.map((column) => ({
+            suggestions: rankSqlCompletions(columns, aliasAccess[2], (column) => column).map((column, index) => ({
             label: column,
+              filterText: aliasAccess[2] || column,
+              sortText: String(index).padStart(8, "0"),
             kind: monaco.languages.CompletionItemKind.Field,
             insertText: formatSqlIdentifier(column),
             detail: object ? `${object.schema}.${object.name} column` : "Column",
@@ -145,11 +196,16 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       const candidateObjects = objects.filter((object) => expectsExecutable
         ? object.kind === "procedure"
         : object.kind === "table" || object.kind === "view" || object.kind === "function");
-      const objectSuggestions = candidateObjects.map((object) => ({
+      const typedObject = objectContext?.[2] ?? "";
+      const qualifier = typedObject.match(new RegExp("^(" + aliasIdentifier + ")\\.", "u"));
+      const objectQuery = typedObject.slice(qualifier?.[0].length ?? 0);
+      const scopedObjects = qualifier
+        ? candidateObjects.filter((object) => object.schema.localeCompare(unquoteIdentifier(qualifier[1]), undefined, { sensitivity: "accent" }) === 0)
+        : candidateObjects;
+      const objectSuggestions = rankSqlCompletions(scopedObjects, objectQuery, (object) => object.name).map((object, index) => ({
         label: `${object.schema}.${object.name}`,
-        filterText: objectContext?.[2].includes("[")
-          ? [object.schema, object.name].map(formatSqlIdentifier).join(".")
-          : undefined,
+        filterText: typedObject || undefined,
+        sortText: objectContext ? String(index).padStart(8, "0") : undefined,
         kind: object.kind === "procedure" || object.kind === "function" ? monaco.languages.CompletionItemKind.Function : monaco.languages.CompletionItemKind.Struct,
         insertText: [object.schema, object.name].map(formatSqlIdentifier).join("."),
         detail: object.kind,

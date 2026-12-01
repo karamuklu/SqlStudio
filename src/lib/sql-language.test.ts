@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { automaticTableAlias, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, resolveAliasObject } from "./sql-language";
+import { automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, rankSqlCompletions, resolveAliasObject } from "./sql-language";
+
+it("suggests declared variables only in the current batch", () => {
+  expect(declaredSqlVariables("DECLARE @old int;\nGO\n-- DECLARE @comment int\nDECLARE @Ürün int;\nSELECT 'DECLARE @fake int'"))
+    .toEqual(["@Ürün"]);
+});
+
+describe("SQL suggestion ranking", () => {
+  it("matches Turkish characters and separators, ranking exact and prefix matches first", () => {
+    expect(rankSqlCompletions(["Eski Ürün_Kodu", "Ürün Kodu Arşivi", "Ürün_Kodu", "Sipariş"], "urunkodu", (name) => name))
+      .toEqual(["Ürün_Kodu", "Ürün Kodu Arşivi", "Eski Ürün_Kodu"]);
+  });
+});
 
 describe("automatic SQL aliases", () => {
   it("uses the first letter of a table", () => {

@@ -1,6 +1,7 @@
 import { Plus, X } from "lucide-react";
 import { useStudioStore } from "../../store/studio-store";
 import { cn } from "../../lib/cn";
+import { QueryFavorites } from "./QueryFavorites";
 
 export function QueryTabs() {
   const tabs = useStudioStore((state) => state.queryTabs);
@@ -10,12 +11,13 @@ export function QueryTabs() {
   const closeQueryTab = useStudioStore((state) => state.closeQueryTab);
 
   return (
-    <div className="flex h-9 items-end border-b border-border bg-panel pl-2">
+    <div className="flex h-9 min-w-0 items-end border-b border-border bg-panel pl-2">
+      <div className="flex min-w-0 flex-1 items-end overflow-x-auto">
       {tabs.map((tab) => (
         <div
           key={tab.id}
           className={cn(
-            "group flex h-8 items-center rounded-t-md border border-transparent text-xs text-muted",
+            "group flex h-8 shrink-0 items-center whitespace-nowrap rounded-t-md border border-transparent text-xs text-muted",
             activeTab === tab.id && "border-border border-b-background bg-background text-foreground",
           )}
         >
@@ -24,9 +26,11 @@ export function QueryTabs() {
           <button type="button" onClick={() => closeQueryTab(tab.id)} className="mx-1 rounded p-1 opacity-60 hover:bg-elevated hover:opacity-100" aria-label={`${tab.title} sekmesini kapat`}><X className="h-3 w-3" /></button>
         </div>
       ))}
-      <button type="button" onClick={addQueryTab} className="mb-1 ml-1 rounded p-1.5 text-muted hover:bg-elevated hover:text-foreground" aria-label="Yeni sorgu">
+      <button type="button" onClick={addQueryTab} className="mb-1 ml-1 shrink-0 rounded p-1.5 text-muted hover:bg-elevated hover:text-foreground" aria-label="Yeni sorgu">
         <Plus className="h-3.5 w-3.5" />
       </button>
+      </div>
+      <QueryFavorites />
     </div>
   );
 }

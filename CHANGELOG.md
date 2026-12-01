@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-01
+
+- Add local query favorites and result column visibility controls.
+- Improve IntelliSense matching and add SQL Server type and declared variable suggestions.
+
 ## [0.2.8] - 2026-12-01
 
 ### Fixed
