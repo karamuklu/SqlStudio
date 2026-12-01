@@ -68,8 +68,8 @@ export function QueryEditor() {
       const model = editor.getModel();
       if (!model) return;
       const position = model.getPositionAt(event.changes[0].rangeOffset + 1);
-      const lineBeforeCursor = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
-      const alias = automaticTableAlias(lineBeforeCursor);
+      const sqlBeforeCursor = model.getValue().slice(0, model.getOffsetAt(position));
+      const alias = automaticTableAlias(sqlBeforeCursor);
       if (!alias) return;
       applyingAlias = true;
       editor.executeEdits("automatic-table-alias", [{

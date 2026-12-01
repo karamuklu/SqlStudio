@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-01
+
+- Qualify column completions with their query alias and number duplicate automatic aliases.
+
 ## [0.2.9] - 2026-12-01
 
 - Add local query favorites and result column visibility controls.
