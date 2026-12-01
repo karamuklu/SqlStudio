@@ -47,14 +47,14 @@ export function DesktopShell() {
   };
 
   return (
-    <div ref={shellRef} className="grid h-screen min-h-[620px] min-w-[860px] grid-rows-[42px_minmax(0,1fr)_22px] overflow-hidden bg-background text-foreground">
+    <div ref={shellRef} className="grid h-screen min-h-[620px] min-w-0 grid-cols-1 grid-rows-[42px_minmax(0,1fr)_22px] overflow-hidden bg-background text-foreground">
       <Toolbar />
       <div className="grid min-h-0" style={{ gridTemplateColumns: `${explorerWidth}px 4px minmax(0, 1fr)` }}>
         <ObjectExplorer />
         <div role="separator" aria-orientation="vertical" aria-label="Nesne gezgini genişliği" className="resize-handle resize-handle-x" onPointerDown={startHorizontalResize} />
-        <main className="grid min-h-0 grid-rows-[36px_minmax(0,1fr)]">
+        <main className="grid min-h-0 min-w-0 grid-cols-1 grid-rows-[36px_minmax(0,1fr)]">
           <QueryTabs />
-          <div className="grid min-h-0" style={{ gridTemplateRows: `minmax(180px, 1fr) 5px ${resultsHeight}px` }}>
+          <div className="grid min-h-0 min-w-0 grid-cols-1" style={{ gridTemplateRows: `minmax(180px, 1fr) 5px min(${resultsHeight}px, calc(100% - 185px))` }}>
             <QueryEditor />
             <div role="separator" aria-orientation="horizontal" aria-label="Sonuç paneli yüksekliği" className="resize-handle resize-handle-y" onPointerDown={startVerticalResize} />
             <ResultsPanel />

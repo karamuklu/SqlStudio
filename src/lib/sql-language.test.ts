@@ -35,6 +35,7 @@ describe("automatic SQL aliases", () => {
     const orderDetails = { schema: "dbo", name: "Order Details", kind: "table" as const };
     const sql = "SELECT * FROM dbo.Orders o JOIN dbo.[Order Details] od ON o.OrderID=od.or";
     expect(resolveAliasObject(sql, "od", [orderDetails])).toBe(orderDetails);
+    expect(resolveAliasObject("SELECT * FROM dbo.[Order Details]od\nWHERE od.", "od", [orderDetails])).toBe(orderDetails);
     expect(extractTableReferences("JOIN [satış].[Özel.Ürün]] Arşivi] AS [ür]").get("ÜR"))
       .toEqual({ schema: "satış", name: "Özel.Ürün] Arşivi" });
   });

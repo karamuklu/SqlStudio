@@ -64,10 +64,10 @@ export function QueryEditor() {
   const handleMount: OnMount = (editor, monaco) => {
     let applyingAlias = false;
     editor.onDidChangeModelContent((event) => {
-      if (applyingAlias || event.changes.length !== 1 || event.changes[0].text !== " ") return;
+      if (applyingAlias || event.isUndoing || event.isRedoing || event.changes.length !== 1 || event.changes[0].text !== " ") return;
       const model = editor.getModel();
-      const position = editor.getPosition();
-      if (!model || !position) return;
+      if (!model) return;
+      const position = model.getPositionAt(event.changes[0].rangeOffset + 1);
       const lineBeforeCursor = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
       const alias = automaticTableAlias(lineBeforeCursor);
       if (!alias) return;
@@ -78,6 +78,7 @@ export function QueryEditor() {
         forceMoveMarkers: true,
       }]);
       editor.setPosition({ lineNumber: position.lineNumber, column: position.column + alias.length + 1 });
+      editor.trigger("automatic-table-alias", "hideSuggestWidget", null);
       applyingAlias = false;
     });
     editor.addCommand(monaco.KeyCode.F5, () => { void runActiveQuery(); });

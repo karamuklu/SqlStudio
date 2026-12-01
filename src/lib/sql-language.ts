@@ -52,7 +52,7 @@ export function automaticTableAlias(lineBeforeCursor: string): string | null {
 
 export function extractTableReferences(sql: string) {
   const references = new Map<string, SqlTableReference>();
-  const expression = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})(?:\s+(?:AS\s+)?(${aliasIdentifier}))?`, "giu");
+  const expression = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})(?:(?:(?<=\])\s*|\s+)(?:AS\s+)?(${aliasIdentifier}))?`, "giu");
   for (const match of sql.matchAll(expression)) {
     const parts = identifierParts(match[1]);
     const name = parts.at(-1) ?? "";
@@ -115,6 +115,12 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
         endColumn: word.endColumn,
       };
       const objects = metadataResolver();
+      const declaration = textBeforeCursor.match(new RegExp(
+        "\\b(?:FROM|JOIN|UPDATE|INTO)\\s+" + identifier + "\\s+(?:AS\\s+)?(" + aliasIdentifier + ")[ \\t]*$", "iu",
+      ));
+      if (declaration && !reservedAliases.has(unquoteIdentifier(declaration[1]).toUpperCase())) {
+        return { suggestions: [] };
+      }
       const objectContext = textBeforeCursor.match(/\b(EXEC(?:UTE)?|FROM|JOIN|UPDATE|INTO)[ \t]+((?:[\p{L}\p{M}\p{N}_.$#]|\[(?:[^\]\n]|\]\])*\]|\[[^\]\n]*)*)$/iu);
       const aliasAccess = objectContext ? null : textBeforeCursor.match(new RegExp("(" + aliasIdentifier + ")" + String.raw`\s*\.\s*([\p{L}\p{M}\p{N}_$#]*)$`, "u"));
       if (aliasAccess) {
