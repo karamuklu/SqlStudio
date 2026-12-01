@@ -520,7 +520,8 @@ pub async fn load_object_children(
                       30000
                  FROM sys.triggers tr
                  INNER JOIN sys.tables t ON t.object_id = tr.parent_id
-                 INNER JOIN sys.schemas s ON s.schema_id = t.schema_id
+                 INNER JOIN sys.objects trigger_object ON trigger_object.object_id = tr.object_id
+                 INNER JOIN sys.schemas s ON s.schema_id = trigger_object.schema_id
                 WHERE tr.parent_id = @object_id
                   AND tr.is_ms_shipped = 0
              ) children
@@ -555,8 +556,11 @@ pub async fn load_object_definition(
     let mut parts = identifier.trim().replace('[', "").replace(']', "").split('.').map(str::to_string).collect::<Vec<_>>();
     let name = parts.pop().unwrap_or_default();
     if name.is_empty() { return Err("Tanımı açılacak nesne bulunamadı.".to_string()); }
-    let schema_filter = parts.pop().filter(|value| !value.is_empty());
-    let schema_clause = schema_filter.as_ref().map_or(String::new(), |schema| format!(" AND s.name = N'{}'", sql_literal(schema)));
+    let object_filter = if identifier.contains('.') || identifier.trim().starts_with('[') {
+        format!("o.object_id = OBJECT_ID(N'{}')", sql_literal(identifier.trim()))
+    } else {
+        format!("o.name = N'{}'", sql_literal(&name))
+    };
     let sql = format!(
         r#"SELECT TOP (1)
                   CONVERT(nvarchar(128), s.name) AS schema_name,
@@ -573,9 +577,9 @@ pub async fn load_object_definition(
              LEFT JOIN sys.sql_modules m ON m.object_id = o.object_id
             WHERE o.is_ms_shipped = 0
               AND o.type IN ('P','V','TR','FN','IF','TF')
-              AND o.name = N'{}'{}
+              AND {}
             ORDER BY CASE WHEN s.name = 'dbo' THEN 0 ELSE 1 END, s.name"#,
-        sql_literal(&name), schema_clause
+        object_filter
     );
     let row = client.simple_query(sql).await
         .map_err(|error| translate_connection_error(&error_chain(&error)))?

@@ -4,6 +4,13 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-01
+
+### Fixed
+
+- Open trigger definitions in a query tab on double-click.
+- Preserve spaces and Unicode in table aliases and bracket identifiers when inserting completions.
+
 ## [0.2.6] - 2026-12-01
 
 ### Fixed
