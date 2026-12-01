@@ -209,15 +209,21 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       const scopedObjects = qualifier
         ? candidateObjects.filter((object) => object.schema.localeCompare(unquoteIdentifier(qualifier[1]), undefined, { sensitivity: "accent" }) === 0)
         : candidateObjects;
-      const objectSuggestions = rankSqlCompletions(scopedObjects, objectQuery, (object) => object.name).map((object, index) => ({
+      const objectSuggestions = rankSqlCompletions(scopedObjects, objectQuery, (object) => object.name).map((object, index) => {
+        const qualified = [object.schema, object.name].map(formatSqlIdentifier).join(".");
+        const alias = /^(FROM|JOIN)$/i.test(objectContext?.[1] ?? "") && object.kind !== "function"
+          ? automaticTableAlias(textBeforeCursor.slice(0, textBeforeCursor.length - typedObject.length) + qualified + " ")
+          : null;
+        return {
         label: `${object.schema}.${object.name}`,
         filterText: typedObject || undefined,
         sortText: objectContext ? String(index).padStart(8, "0") : undefined,
         kind: object.kind === "procedure" || object.kind === "function" ? monaco.languages.CompletionItemKind.Function : monaco.languages.CompletionItemKind.Struct,
-        insertText: [object.schema, object.name].map(formatSqlIdentifier).join("."),
+        insertText: alias ? qualified + " " + formatSqlIdentifier(alias) + " " : qualified,
         detail: object.kind,
         range: objectRange,
-      }));
+        };
+      });
       if (expectsObject || expectsExecutable) return { suggestions: objectSuggestions };
 
       const sql = model.getValue();
