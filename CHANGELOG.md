@@ -4,6 +4,13 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-01
+
+### Fixed
+
+- Resolve aliases immediately following bracketed table names.
+- Dismiss suggestions after automatic aliases and keep wide result tables horizontally scrollable.
+
 ## [0.2.7] - 2026-12-01
 
 ### Fixed
