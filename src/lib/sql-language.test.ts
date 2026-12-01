@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { automaticTableAlias, definitionTargetAtOffset, extractTableAliases } from "./sql-language";
+import { automaticTableAlias, definitionTargetAtOffset, extractTableAliases, extractTableReferences, resolveAliasObject } from "./sql-language";
 
 describe("automatic SQL aliases", () => {
   it("uses the first letter of a table", () => {
@@ -16,6 +16,19 @@ describe("automatic SQL aliases", () => {
     const aliases = extractTableAliases("FROM TBLSTSABIT S LEFT JOIN dbo.TBLSTHAR AS H ON H.STOK_KODU = S.STOK_KODU");
     expect(aliases.get("S")).toBe("TBLSTSABIT");
     expect(aliases.get("H")).toBe("TBLSTHAR");
+  });
+
+  it("keeps schema information and bracketed aliases", () => {
+    const references = extractTableReferences("SELECT * FROM [sales].[Orders] AS [o] WHERE o.");
+    expect(references.get("O")).toEqual({ schema: "sales", name: "Orders" });
+  });
+
+  it("resolves an alias to the matching schema object", () => {
+    const objects = [
+      { schema: "dbo", name: "Orders", kind: "table" as const },
+      { schema: "sales", name: "Orders", kind: "table" as const },
+    ];
+    expect(resolveAliasObject("SELECT * FROM sales.Orders O WHERE O.", "O", objects)?.schema).toBe("sales");
   });
 });
 

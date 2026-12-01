@@ -4,6 +4,14 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-01
+
+### Fixed
+
+- Object Explorer metadata queries now preserve SQL whitespace and load database objects correctly
+- Alias IntelliSense resolves live columns from the aliased table, including schema-qualified and bracketed aliases
+- Metadata result types are normalized for reliable SQL Server decoding
+
 ## [0.2.4] - 2026-11-25
 
 ### Added
