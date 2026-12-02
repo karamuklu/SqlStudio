@@ -1,5 +1,5 @@
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
-import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints } from "../../lib/sql-language";
+import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlStatementAt } from "../../lib/sql-language";
 import { connectionApi } from "../../lib/connection-api";
 import { expandSqlSnippet, readSqlSnippets, validSnippetTrigger } from "../../lib/sql-snippets";
 import type { ConnectionRequest } from "../../types/connections";
@@ -173,8 +173,30 @@ export function QueryEditor() {
     editor.addAction({
       id: "sqlstudio.execute-query",
       label: "Sorguyu çalıştır",
-      keybindings: [monaco.KeyCode.F5, monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
+      keybindings: [monaco.KeyCode.F5],
       run: () => runActiveQuery(selectedSql()),
+    });
+    editor.addAction({
+      id: "sqlstudio.execute-statement",
+      label: "İmleçteki sorguyu çalıştır",
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
+      run: () => {
+        const model = editor.getModel();
+        const selection = editor.getSelection();
+        if (!model || !selection) return;
+        if (!selection.isEmpty()) {
+          const sql = selectedSql();
+          if (sql.trim()) return runActiveQuery(sql);
+          return;
+        }
+        const offset = model.getOffsetAt(selection.getPosition());
+        const statement = sqlStatementAt(model.getValue(), offset);
+        if (!statement.sql) return;
+        const start = model.getPositionAt(statement.start);
+        const end = model.getPositionAt(statement.end);
+        editor.setSelection(new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column));
+        return runActiveQuery(statement.sql);
+      },
     });
     editor.addAction({
       id: "sqlstudio.open-object-definition",
