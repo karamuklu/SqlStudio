@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.16] - 2026-12-02
+
+- Build an Intel macOS disk image and updater bundle alongside the Windows installers.
+
 ## [0.2.15] - 2026-12-02
 
 - Share the Explorer database filter with the query database selector.
