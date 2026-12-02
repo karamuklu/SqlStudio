@@ -1,6 +1,7 @@
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints } from "../../lib/sql-language";
 import { connectionApi } from "../../lib/connection-api";
+import { expandSqlSnippet, readSqlSnippets, validSnippetTrigger } from "../../lib/sql-snippets";
 import type { ConnectionRequest } from "../../types/connections";
 import { objectChildrenKey, useStudioStore } from "../../store/studio-store";
 
@@ -117,6 +118,28 @@ export function QueryEditor() {
     },
   );
   const handleMount: OnMount = (editor, monaco) => {
+    editor.onKeyDown((event) => {
+      if (event.keyCode !== monaco.KeyCode.Enter || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.browserEvent.isComposing) return;
+      const model = editor.getModel();
+      const selection = editor.getSelection();
+      if (!model || !selection?.isEmpty() || editor.getSelections()?.length !== 1) return;
+      const lineNumber = selection.startLineNumber;
+      const line = model.getLineContent(lineNumber);
+      if (!validSnippetTrigger(line.trim()) || selection.startColumn !== model.getLineMaxColumn(lineNumber)) return;
+      let expansion: string | undefined;
+      try { expansion = expandSqlSnippet(line, readSqlSnippets()); } catch { return; }
+      if (!expansion) return;
+      event.preventDefault();
+      event.stopPropagation();
+      editor.pushUndoStop();
+      editor.executeEdits("sql-snippet", [{
+        range: new monaco.Range(lineNumber, 1, lineNumber, model.getLineMaxColumn(lineNumber)),
+        text: expansion,
+        forceMoveMarkers: true,
+      }]);
+      editor.pushUndoStop();
+      editor.trigger("sql-snippet", "hideSuggestWidget", null);
+    });
     editor.onDidChangeModel(() => useStudioStore.setState({ editorSelection: undefined }));
     const selectedSql = () => {
       const selection = editor.getSelection();
