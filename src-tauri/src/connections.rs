@@ -630,6 +630,24 @@ fn column_value(value: &ColumnData<'static>) -> Value {
 }
 
 #[tauri::command]
+pub async fn load_completion_columns(request: ConnectionRequest, database: String, identifier: String) -> Result<Vec<String>, String> {
+    let request = request_for_database(request, &database)?;
+    let mut client = open_client(&request).await?;
+    let rows = tokio::time::timeout(
+        Duration::from_secs(request.profile.query_timeout_seconds.max(1)),
+        async {
+            client.query(
+                "SELECT CONVERT(nvarchar(128), c.name) FROM sys.columns c
+                 WHERE c.object_id = OBJECT_ID(@P1) ORDER BY c.column_id",
+                &[&identifier],
+            ).await?.into_first_result().await
+        },
+    ).await.map_err(|_| "Sütun önerileri zaman aşımına uğradı.".to_string())?
+        .map_err(|error| error_chain(&error))?;
+    Ok(rows.into_iter().filter_map(|row| row.get::<&str, _>(0).map(str::to_string)).collect())
+}
+
+#[tauri::command]
 pub async fn load_function_parameters(request: ConnectionRequest, database: String, identifier: String) -> Result<Vec<String>, String> {
     let request = request_for_database(request, &database)?;
     let mut client = open_client(&request).await?;
@@ -685,7 +703,7 @@ pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql
     })
         .await
         .map_err(|_| "Sorgu zaman aşımına uğradı.".to_string())?
-        .map_err(|error| format!("Sorgu çalıştırılamadı: {}", error_chain(&error)))?;
+        .map_err(|error| format!("Sorgu çalıştırılamadı (veritabanı: {database}): {}", error_chain(&error)))?;
     let duration_ms = started.elapsed().as_millis();
     let message = if columns.is_empty() { format!("Sorgu başarıyla tamamlandı. ({duration_ms} ms)") } else { format!("{} satır döndü. ({duration_ms} ms)", rows.len()) };
     Ok(QueryExecutionResult { columns, rows, duration_ms, message, truncated })

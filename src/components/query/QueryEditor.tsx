@@ -6,6 +6,7 @@ import { objectChildrenKey, useStudioStore } from "../../store/studio-store";
 
 let sqlLanguageConfigured = false;
 const parameterCache = new WeakMap<ConnectionRequest, Map<string, Promise<string[]>>>();
+const columnCache = new WeakMap<ConnectionRequest, Map<string, Promise<string[]>>>();
 
 const configureMonaco: BeforeMount = (monaco) => {
   monaco.editor.defineTheme("sqlstudio-dark", {
@@ -94,11 +95,39 @@ export function QueryEditor() {
     },
     async (object) => {
       const state = useStudioStore.getState();
-      const children = await state.loadObjectChildren(state.activeDatabase, object.schema, object.name);
-      return children.filter((child) => child.kind === "column").map((child) => child.name);
+      const request = state.activeConnectionRequest;
+      if (!request) return [];
+      const database = state.activeDatabase;
+      const identifier = [object.schema, object.name].filter(Boolean)
+        .map((part) => "[" + part.replaceAll("]", "]]") + "]").join(".");
+      const cache = columnCache.get(request) ?? new Map<string, Promise<string[]>>();
+      columnCache.set(request, cache);
+      const key = JSON.stringify([database, identifier]);
+      const cached = cache.get(key);
+      if (cached) return cached;
+      const pending = connectionApi.completionColumns(request, database, identifier).then((columns) => {
+        if (!columns.length) cache.delete(key);
+        return columns;
+      }, () => {
+        cache.delete(key);
+        return [];
+      });
+      cache.set(key, pending);
+      return pending;
     },
   );
   const handleMount: OnMount = (editor, monaco) => {
+    editor.onDidChangeModel(() => useStudioStore.setState({ editorSelection: undefined }));
+    const selectedSql = () => {
+      const selection = editor.getSelection();
+      return selection && !selection.isEmpty() ? editor.getModel()?.getValueInRange(selection) ?? "" : "";
+    };
+    editor.onDidChangeCursorSelection(() => {
+      const state = useStudioStore.getState();
+      const sql = selectedSql();
+      if (sql) useStudioStore.setState({ editorSelection: { tabId: state.activeQueryTab, sql } });
+      else if (state.editorSelection) useStudioStore.setState({ editorSelection: undefined });
+    });
     let applyingAlias = false;
     editor.onDidChangeModelContent((event) => {
       if (applyingAlias || event.isUndoing || event.isRedoing || event.changes.length !== 1 || event.changes[0].text !== " ") return;
@@ -118,10 +147,11 @@ export function QueryEditor() {
       editor.trigger("automatic-table-alias", "hideSuggestWidget", null);
       applyingAlias = false;
     });
-    editor.addCommand(monaco.KeyCode.F5, () => {
-      const selection = editor.getSelection();
-      const sql = selection && !selection.isEmpty() ? editor.getModel()?.getValueInRange(selection) : undefined;
-      void runActiveQuery(sql);
+    editor.addAction({
+      id: "sqlstudio.execute-query",
+      label: "Sorguyu çalıştır",
+      keybindings: [monaco.KeyCode.F5, monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
+      run: () => runActiveQuery(selectedSql()),
     });
     editor.addAction({
       id: "sqlstudio.open-object-definition",

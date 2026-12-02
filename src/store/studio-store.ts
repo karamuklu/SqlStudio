@@ -53,6 +53,7 @@ interface StudioState {
   openObjectDefinition: (identifier: string, database?: string) => Promise<void>;
   refreshExplorer: () => Promise<void>;
   runActiveQuery: (selection?: string) => Promise<void>;
+  editorSelection?: { tabId: string; sql: string };
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -170,7 +171,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
   runActiveQuery: async (selection) => {
     const state = get();
-    const sql = selection?.trim() || (state.queryTabs.find((tab) => tab.id === state.activeQueryTab)?.content.trim() ?? "");
+    const selected = selection ?? (state.editorSelection?.tabId === state.activeQueryTab ? state.editorSelection.sql : "");
+    const sql = selected.trim() || (state.queryTabs.find((tab) => tab.id === state.activeQueryTab)?.content.trim() ?? "");
     if (!state.activeConnectionRequest) {
       set({ activeResultTab: "messages", queryResult: { ...emptyResult, message: "Önce üst soldaki bağlantı düğmesinden bir bağlantı seçin." }, statusMessage: "Bağlantı seçilmedi" });
       return;
