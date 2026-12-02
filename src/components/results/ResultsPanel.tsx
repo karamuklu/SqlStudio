@@ -6,15 +6,18 @@ import { useStudioStore } from "../../store/studio-store";
 import type { QueryExecutionResult, SqlValue } from "../../types/connections";
 
 const numberFormat = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 12 });
+const pageSize = 250;
 
 function ResultTable({ result }: { result: QueryExecutionResult }) {
   const [source, setSource] = useState(result);
   const [rows, setRows] = useState(result.rows);
+  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number>();
   const [edit, setEdit] = useState<{ row: number; column: number; text: string }>();
   if (source !== result) {
     setSource(result);
     setRows(result.rows);
+    setPage(0);
     setSelected(undefined);
     setEdit(undefined);
   }
@@ -39,6 +42,10 @@ function ResultTable({ result }: { result: QueryExecutionResult }) {
   const table = useReactTable({ data: rows, columns, state: { columnFilters, columnVisibility }, onColumnVisibilityChange: setColumnVisibility, onColumnFiltersChange: setColumnFilters, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getSortedRowModel: getSortedRowModel() });
 
   const displayedRows = table.getRowModel().rows;
+  const pageCount = Math.max(1, Math.ceil(displayedRows.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const pageStart = currentPage * pageSize;
+  const pageRows = displayedRows.slice(pageStart, pageStart + pageSize);
   const selectedColumn = selected === undefined ? undefined : table.getColumn("column-" + selected);
   const selectedIndex = selectedColumn?.getIsVisible() ? selected : undefined;
   let sum = 0;
@@ -78,8 +85,8 @@ function ResultTable({ result }: { result: QueryExecutionResult }) {
         <tr>{table.getLeafHeaders().filter((header) => header.column.getIsVisible()).map((header) => <th key={`${header.id}-filter`} className="border-b border-r border-border px-1.5 py-1"><input value={(header.column.getFilterValue() ?? "") as string} onChange={(event) => header.column.setFilterValue(event.target.value)} placeholder="Filtre..." className="h-6 w-full rounded border border-border bg-background px-2 font-sans text-[10px] text-foreground outline-none placeholder:text-muted focus:border-accent" /></th>)}</tr>
       </thead>
       <tbody>
-        {displayedRows.map((row, index) => <tr key={row.id} className="odd:bg-background even:bg-panel hover:bg-blue-500/10">
-          <td className="border-b border-r border-border px-2 py-1 text-center text-muted">{index + 1}</td>
+        {pageRows.map((row, index) => <tr key={row.id} className="odd:bg-background even:bg-panel hover:bg-blue-500/10">
+          <td className="border-b border-r border-border px-2 py-1 text-center text-muted">{pageStart + index + 1}</td>
           {row.getVisibleCells().map((cell) => {
             const column = Number(cell.column.id.slice("column-".length));
             const value = cell.getValue<SqlValue>();
@@ -111,6 +118,11 @@ function ResultTable({ result }: { result: QueryExecutionResult }) {
       </tbody>
     </table>
     </div>
+    {pageCount > 1 && <nav aria-label="Sonuç sayfaları" className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-1 text-xs">
+      <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="text-accent disabled:opacity-40">Önceki</button>
+      <span>{currentPage + 1}/{pageCount} · {numberFormat.format(displayedRows.length)} satır</span>
+      <button type="button" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)} className="text-accent disabled:opacity-40">Sonraki</button>
+    </nav>}
     <div className="shrink-0 border-t border-border px-3 py-1 text-xs text-muted" aria-live="polite">
       {selectedIndex === undefined ? "Toplam için bir sütun seçin. Düzenlemek için çift tıklayın." :
         (result.columns[selectedIndex] || "Sütun " + (selectedIndex + 1)) + (numericCount ? " · Toplam: " + numberFormat.format(sum) + " · " + numericCount + " sayısal değer" : " · Sayısal değer yok")}
