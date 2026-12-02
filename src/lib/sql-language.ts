@@ -238,7 +238,10 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       const objectContext = textBeforeCursor.match(/\b(EXEC(?:UTE)?|FROM|JOIN|UPDATE|INTO)[ \t]+((?:[\p{L}\p{M}\p{N}_.$#]|\[(?:[^\]\n]|\]\])*\]|\[[^\]\n]*)*)$/iu);
       const aliasAccess = objectContext ? null : textBeforeCursor.match(new RegExp("(" + aliasIdentifier + ")" + String.raw`\s*\.\s*([\p{L}\p{M}\p{N}_$#]*)$`, "u"));
       if (aliasAccess) {
-        const object = resolveAliasObject(model.getValue(), aliasAccess[1], objects);
+        const sql = model.getValue();
+        const reference = extractTableReferences(sql).get(unquoteIdentifier(aliasAccess[1]).toUpperCase());
+        const known = resolveAliasObject(sql, aliasAccess[1], objects);
+        const object = known ?? (reference ? { schema: reference.schema ?? "", name: reference.name, kind: "table" as const } : undefined);
         const columns = object ? (object.columns?.length ? object.columns : await columnResolver(object)) : [];
         return {
             suggestions: rankSqlCompletions(columns, aliasAccess[2], (column) => column).map((column, index) => ({

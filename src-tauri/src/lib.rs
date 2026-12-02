@@ -16,6 +16,7 @@ pub fn run() {
             connections::load_object_children,
             connections::load_object_definition,
             connections::load_function_parameters,
+            connections::load_completion_columns,
             connections::execute_sql_query,
             connections::discover_sql_instances,
         ])

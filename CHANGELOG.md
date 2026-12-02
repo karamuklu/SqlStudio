@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.14] - 2026-12-02
+
+- Run selected SQL with Ctrl+Enter, F5 or the Run button.
+- Load completion columns independently and report the active database on query errors.
+
 ## [0.2.13] - 2026-12-02
 
 - Filter Object Explorer databases with a searchable, per-connection selection.
