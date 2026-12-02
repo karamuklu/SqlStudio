@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, rankSqlCompletions, resolveAliasObject, sqlFunctionCalls } from "./sql-language";
+import { asAlterDefinition, sqlStatementAt, automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, rankSqlCompletions, resolveAliasObject, sqlFunctionCalls } from "./sql-language";
+
+it("selects the current statement and leaves semicolons in literals alone", () => {
+  const sql = "SELECT ';' AS Value;\n\nSELECT 2";
+  const current = sqlStatementAt(sql, sql.length);
+  expect(sql.slice(current.start, current.end)).toBe("SELECT 2");
+  expect(sqlStatementAt(sql, 9).sql).toBe("SELECT ';' AS Value;");
+});
+
+it("converts module headers to ALTER and keeps their bodies together", () => {
+  const sql = asAlterDefinition("-- header\nCREATE OR ALTER PROC dbo.p AS\nSELECT 1;\n\nSELECT 2");
+  expect(sql).toContain("-- header\nALTER PROC");
+  expect(sqlStatementAt(sql, sql.length).sql).toBe(sql);
+});
 
 it("finds argument positions without treating commas in strings or nested calls as separators", () => {
   const sql = "SELECT * FROM dbo.[Etiket Veri] ('a,b', dbo.fn(1, 2), /* not an argument */ 1001, '')";
@@ -28,7 +41,9 @@ describe("automatic SQL aliases", () => {
   it("uses the first letter of a table", () => {
     expect(automaticTableAlias("SELECT * FROM Orders ")).toBe("O");
     expect(automaticTableAlias("LEFT JOIN dbo.TBLSTHAR ")).toBe("T");
-    expect(automaticTableAlias("JOIN [dbo].[STOK_HAREKET] ")).toBe("S");
+    expect(automaticTableAlias("JOIN [dbo].[STOK_HAREKET] ")).toBe("SH");
+    expect(automaticTableAlias("SELECT * FROM dbo.NTS_WM_SEVKPLAN NWS\n\nSELECT * FROM dbo.NTS_WM_SATIR ")).toBe("NWS");
+    expect(automaticTableAlias("SELECT * FROM dbo.NTS_WM_SEVKPLAN NWS\nJOIN dbo.NTS_WM_SATIR ")).toBe("NWS2");
   });
 
   it("does not replace an existing alias", () => {

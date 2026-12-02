@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { connectionApi } from "../lib/connection-api";
+import { asAlterDefinition } from "../lib/sql-language";
 import type { ConnectionRequest, DatabaseObject, QueryExecutionResult } from "../types/connections";
 
 type Theme = "light" | "dark";
@@ -181,7 +182,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const id = `definition-${crypto.randomUUID()}`;
       const title = `${object.schema}.${object.name}.sql`;
       set((current) => ({
-        queryTabs: [...current.queryTabs, { id, title, content: object.definition, dirty: false }],
+        queryTabs: [...current.queryTabs, { id, title, content: asAlterDefinition(object.definition), dirty: false }],
         activeQueryTab: id,
         statusMessage: `${object.kind}: ${object.schema}.${object.name}`,
       }));

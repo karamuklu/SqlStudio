@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.17] - 2026-12-02
+
+- Select and run the current statement with Ctrl+Enter.
+- Open functions and procedures as ALTER scripts and scope automatic aliases to each statement.
+
 ## [0.2.16] - 2026-12-02
 
 - Build an Intel macOS disk image and updater bundle alongside the Windows installers.

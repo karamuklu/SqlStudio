@@ -74,14 +74,41 @@ export interface SqlTableReference {
   name: string;
 }
 
+export function sqlStatementAt(sql: string, offset: number) {
+  if (/^(?:\s|--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)*(?:CREATE(?:\s+OR\s+ALTER)?|ALTER)\s+(?:PROC(?:EDURE)?|FUNCTION|VIEW|TRIGGER)\b/i.test(sql)) {
+    return { start: sql.length - sql.trimStart().length, end: sql.trimEnd().length, sql: sql.trim() };
+  }
+  const boundaries = [0];
+  let depth = 0;
+  const tokens = /--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:''|[^'])*(?:'|$)|\[(?:\]\]|[^\]])*\]|"(?:""|[^"])*"|^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?=\r?$)|\(|\)|;|\r?\n[ \t]*\r?\n[ \t]*(?=(?:SELECT|UPDATE|INSERT|DELETE|EXEC(?:UTE)?|MERGE|WITH)\b)/gim;
+  for (const match of sql.matchAll(tokens)) {
+    const token = match[0];
+    if (token === "(") depth++;
+    else if (token === ")") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && token === ";") boundaries.push(match.index + 1);
+    else if (depth === 0 && /^\s*GO\b/i.test(token)) boundaries.push(match.index, match.index + token.length);
+    else if (depth === 0 && /^\r?\n/.test(token) && !/\b(?:UNION(?:\s+ALL)?|INTERSECT|EXCEPT|AS)\s*$/i.test(sql.slice(0, match.index))) {
+      boundaries.push(match.index);
+    }
+  }
+  const start = boundaries.filter((boundary) => boundary <= offset).at(-1) ?? 0;
+  const end = boundaries.find((boundary) => boundary > offset) ?? sql.length;
+  const statement = sql.slice(start, end);
+  return { start: start + statement.length - statement.trimStart().length, end: start + statement.trimEnd().length, sql: statement.trim() };
+}
+
+export function asAlterDefinition(definition: string) {
+  return definition.replace(/^(\s*(?:(?:--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)\s*)*)CREATE(?:\s+OR\s+ALTER)?(?=\s+(?:PROC(?:EDURE)?|FUNCTION)\b)/i, "$1ALTER");
+}
+
 export function automaticTableAlias(lineBeforeCursor: string): string | null {
+  lineBeforeCursor = sqlStatementAt(lineBeforeCursor, lineBeforeCursor.length).sql + (/\s$/.test(lineBeforeCursor) ? " " : "");
   const match = lineBeforeCursor.match(new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})\s+$`, "iu"));
   if (!match) return null;
   const tableName = identifierParts(match[1]).at(-1) ?? "";
-  const firstLetter = tableName.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/u)?.[0];
-  if (!firstLetter) return null;
-  const base = firstLetter.toLocaleUpperCase("tr");
-  const previousSql = lineBeforeCursor.slice(0, match.index).split(/;|^\s*GO\s*$/im).at(-1) ?? "";
+  const base = tableName.split(/[_\s]+/).map((word) => word.match(/\p{L}/u)?.[0] ?? "").join("").toLocaleUpperCase("tr");
+  if (!base) return null;
+  const previousSql = lineBeforeCursor.slice(0, match.index);
   const usedAliases = extractTableReferences(previousSql, false);
   let alias = base;
   for (let suffix = 2; usedAliases.has(alias.toUpperCase()); suffix++) alias = base + suffix;
@@ -238,7 +265,7 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       const objectContext = textBeforeCursor.match(/\b(EXEC(?:UTE)?|FROM|JOIN|UPDATE|INTO)[ \t]+((?:[\p{L}\p{M}\p{N}_.$#]|\[(?:[^\]\n]|\]\])*\]|\[[^\]\n]*)*)$/iu);
       const aliasAccess = objectContext ? null : textBeforeCursor.match(new RegExp("(" + aliasIdentifier + ")" + String.raw`\s*\.\s*([\p{L}\p{M}\p{N}_$#]*)$`, "u"));
       if (aliasAccess) {
-        const sql = model.getValue();
+        const sql = sqlStatementAt(model.getValue(), model.getOffsetAt(position)).sql;
         const reference = extractTableReferences(sql).get(unquoteIdentifier(aliasAccess[1]).toUpperCase());
         const known = resolveAliasObject(sql, aliasAccess[1], objects);
         const object = known ?? (reference ? { schema: reference.schema ?? "", name: reference.name, kind: "table" as const } : undefined);
@@ -287,7 +314,7 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       });
       if (expectsObject || expectsExecutable) return { suggestions: objectSuggestions };
 
-      const sql = model.getValue();
+      const sql = sqlStatementAt(model.getValue(), model.getOffsetAt(position)).sql;
       const candidates = word.word ? (await Promise.all(
         [...extractTableReferences(sql, false)].map(async ([alias]) => {
           const object = resolveAliasObject(sql, alias, objects);
