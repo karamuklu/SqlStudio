@@ -630,6 +630,27 @@ fn column_value(value: &ColumnData<'static>) -> Value {
 }
 
 #[tauri::command]
+pub async fn load_function_parameters(request: ConnectionRequest, database: String, identifier: String) -> Result<Vec<String>, String> {
+    let request = request_for_database(request, &database)?;
+    let mut client = open_client(&request).await?;
+    let rows = tokio::time::timeout(
+        Duration::from_secs(request.profile.query_timeout_seconds.max(1)),
+        async {
+            client.query(
+                "SELECT CONVERT(nvarchar(128), p.name)
+                 FROM sys.parameters p JOIN sys.objects o ON o.object_id = p.object_id
+                 WHERE p.object_id = OBJECT_ID(@P1) AND p.parameter_id > 0
+                   AND o.type IN ('FN','IF','TF','FS','FT')
+                 ORDER BY p.parameter_id",
+                &[&identifier],
+            ).await?.into_first_result().await
+        },
+    ).await.map_err(|_| "Fonksiyon parametreleri yüklenemedi: zaman aşımı.".to_string())?
+        .map_err(|error| error_chain(&error))?;
+    Ok(rows.into_iter().filter_map(|row| row.get::<&str, _>(0).map(str::to_string)).collect())
+}
+
+#[tauri::command]
 pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql: String) -> Result<QueryExecutionResult, String> {
     if sql.trim().is_empty() {
         return Err("Çalıştırılacak SQL sorgusu boş.".to_string());
@@ -664,7 +685,7 @@ pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql
     })
         .await
         .map_err(|_| "Sorgu zaman aşımına uğradı.".to_string())?
-        .map_err(|error| translate_connection_error(&error_chain(&error)))?;
+        .map_err(|error| format!("Sorgu çalıştırılamadı: {}", error_chain(&error)))?;
     let duration_ms = started.elapsed().as_millis();
     let message = if columns.is_empty() { format!("Sorgu başarıyla tamamlandı. ({duration_ms} ms)") } else { format!("{} satır döndü. ({duration_ms} ms)", rows.len()) };
     Ok(QueryExecutionResult { columns, rows, duration_ms, message, truncated })

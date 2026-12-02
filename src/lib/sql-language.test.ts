@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, rankSqlCompletions, resolveAliasObject } from "./sql-language";
+import { automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, rankSqlCompletions, resolveAliasObject, sqlFunctionCalls } from "./sql-language";
+
+it("finds argument positions without treating commas in strings or nested calls as separators", () => {
+  const sql = "SELECT * FROM dbo.[Etiket Veri] ('a,b', dbo.fn(1, 2), /* not an argument */ 1001, '')";
+  const call = sqlFunctionCalls(sql).find((item) => item.name === "[dbo].[Etiket Veri]");
+  expect(call?.arguments).toEqual([sql.indexOf("'a,b'"), sql.indexOf("dbo.fn"), sql.indexOf("1001"), sql.lastIndexOf("''")]);
+});
 
 it("suggests declared variables only in the current batch", () => {
   expect(declaredSqlVariables("DECLARE @old int;\nGO\n-- DECLARE @comment int\nDECLARE @Ürün int;\nSELECT 'DECLARE @fake int'"))

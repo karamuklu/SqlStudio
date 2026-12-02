@@ -1,8 +1,11 @@
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
-import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider } from "../../lib/sql-language";
+import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints } from "../../lib/sql-language";
+import { connectionApi } from "../../lib/connection-api";
+import type { ConnectionRequest } from "../../types/connections";
 import { objectChildrenKey, useStudioStore } from "../../store/studio-store";
 
 let sqlLanguageConfigured = false;
+const parameterCache = new WeakMap<ConnectionRequest, Map<string, Promise<string[]>>>();
 
 const configureMonaco: BeforeMount = (monaco) => {
   monaco.editor.defineTheme("sqlstudio-dark", {
@@ -35,6 +38,40 @@ const configureMonaco: BeforeMount = (monaco) => {
   });
   if (!sqlLanguageConfigured) {
     registerSqlCompletionProvider(monaco);
+    registerSqlParameterHints(monaco, async (identifier) => {
+      const { activeConnectionRequest: request, activeDatabase: database, databaseObjects } = useStudioStore.getState();
+      if (!request || !database) return [];
+      const key = identifier.toUpperCase();
+      const bracket = (name: string) => "[" + name.replaceAll("]", "]]") + "]";
+      if (!databaseObjects[database]?.some((object) => object.kind === "function"
+        && [bracket(object.name), bracket(object.schema) + "." + bracket(object.name)].some((name) => name.toUpperCase() === key))) return [];
+      let cached = parameterCache.get(request);
+      if (!cached) {
+        cached = new Map();
+        parameterCache.set(request, cached);
+      }
+      const entries = cached;
+      const cacheKey = JSON.stringify([database, identifier]);
+      let pending = entries.get(cacheKey);
+      if (!pending) {
+        pending = connectionApi.functionParameters(request, database, identifier).catch(() => {
+          entries.delete(cacheKey);
+          return [];
+        });
+        entries.set(cacheKey, pending);
+      }
+      return pending;
+    }, (listener) => {
+      const unsubscribe = useStudioStore.subscribe((state, previous) => {
+        if (state.activeConnectionRequest !== previous.activeConnectionRequest
+          || state.activeDatabase !== previous.activeDatabase
+          || state.databaseObjects[state.activeDatabase] !== previous.databaseObjects[state.activeDatabase]) {
+          if (state.activeConnectionRequest) parameterCache.delete(state.activeConnectionRequest);
+          listener();
+        }
+      });
+      return { dispose: unsubscribe };
+    });
     sqlLanguageConfigured = true;
   }
 };
@@ -81,7 +118,11 @@ export function QueryEditor() {
       editor.trigger("automatic-table-alias", "hideSuggestWidget", null);
       applyingAlias = false;
     });
-    editor.addCommand(monaco.KeyCode.F5, () => { void runActiveQuery(); });
+    editor.addCommand(monaco.KeyCode.F5, () => {
+      const selection = editor.getSelection();
+      const sql = selection && !selection.isEmpty() ? editor.getModel()?.getValueInRange(selection) : undefined;
+      void runActiveQuery(sql);
+    });
     editor.addAction({
       id: "sqlstudio.open-object-definition",
       label: "Go to SQL object definition",

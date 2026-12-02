@@ -136,6 +136,64 @@ export function definitionTargetAtOffset(sql: string, offset: number): string | 
   return candidate ? identifierParts(candidate[0]).map(formatSqlIdentifier).join(".") : null;
 }
 
+export function sqlFunctionCalls(sql: string) {
+  const tokens = new RegExp(String.raw`--[^\r\n]*|/\*[\s\S]*?(?:\*/|$)|N?'(?:''|[^'])*(?:'|$)|` + identifier + String.raw`|[^\s]`, "giu");
+  const calls: { name: string; arguments: number[] }[] = [];
+  const stack: { name: string; arguments: number[]; awaitingArgument: boolean }[] = [];
+  let previous = "";
+  for (const match of sql.matchAll(tokens)) {
+    const token = match[0];
+    if (token.startsWith("--") || token.startsWith("/*")) continue;
+    const frame = stack.at(-1);
+    if (frame?.awaitingArgument && token !== ")" && token !== ",") {
+      frame.arguments.push(match.index);
+      frame.awaitingArgument = false;
+    }
+    if (token === "(") {
+      const name = new RegExp("^" + identifier + "$", "u").test(previous)
+        ? identifierParts(previous).map((part) => "[" + part.replaceAll("]", "]]") + "]").join(".")
+        : "";
+      stack.push({ name, arguments: [], awaitingArgument: true });
+    } else if (token === ")") {
+      const call = stack.pop();
+      if (call?.name && call.arguments.length) calls.push(call);
+    } else if (token === "," && frame) {
+      frame.awaitingArgument = true;
+    }
+    previous = token;
+  }
+  return calls;
+}
+
+export function registerSqlParameterHints(
+  monaco: Monaco,
+  resolveParameters: (identifier: string) => Promise<string[]>,
+  onContextChange: NonNullable<Parameters<Monaco["languages"]["registerInlayHintsProvider"]>[1]["onDidChangeInlayHints"]>,
+) {
+  return monaco.languages.registerInlayHintsProvider("sql", {
+    onDidChangeInlayHints: onContextChange,
+    async provideInlayHints(model, range, token) {
+      const calls = sqlFunctionCalls(model.getValue()).filter((call) =>
+        call.arguments.some((offset) => range.containsPosition(model.getPositionAt(offset))));
+      const names = new Map([...new Set(calls.map((call) => call.name))]
+        .map((name) => [name, resolveParameters(name)]));
+      const hints = (await Promise.all(calls.map(async (call) => {
+        const parameters = await names.get(call.name);
+        return call.arguments.flatMap((offset, index) => {
+          const position = model.getPositionAt(offset);
+          return parameters?.[index] && range.containsPosition(position) ? [{
+            position,
+            label: parameters[index] + ":",
+            kind: monaco.languages.InlayHintKind.Parameter,
+            paddingRight: true,
+          }] : [];
+        });
+      }))).flat();
+      return { hints: token.isCancellationRequested ? [] : hints, dispose() {} };
+    },
+  });
+}
+
 export function registerSqlCompletionProvider(monaco: Monaco) {
   return monaco.languages.registerCompletionItemProvider("sql", {
     triggerCharacters: [".", " ", "@"],
