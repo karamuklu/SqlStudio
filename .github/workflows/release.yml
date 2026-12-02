@@ -5,6 +5,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      rebuild_mac:
+        description: Rebuild the Intel Mac installer from this branch for the specified release
+        default: false
+        type: boolean
       repair_tag:
         description: Existing Windows release tag whose update manifest needs direct download URLs
         required: true
@@ -82,8 +86,42 @@ jobs:
           UPDATE_TAG: ${{ github.ref_name }}
         run: ./.github/scripts/repair-updater.ps1
 
+  macos-intel-rebuild:
+    if: github.event_name == 'workflow_dispatch' && inputs.rebuild_mac
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify target release version
+        env:
+          UPDATE_TAG: ${{ inputs.repair_tag }}
+        run: test "v$(node -p 'require("./package.json").version')" = "$UPDATE_TAG"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - run: npm ci
+      - run: npm run tauri icon -- src-tauri/icons/app-icon.svg --output src-tauri/icons/macos
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: --target x86_64-apple-darwin
+          tagName: ${{ inputs.repair_tag }}
+          uploadUpdaterJson: true
+      - name: Use direct updater download URLs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_TAG: ${{ inputs.repair_tag }}
+        run: ./.github/scripts/repair-updater.ps1
+
   repair-updater:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.rebuild_mac
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
