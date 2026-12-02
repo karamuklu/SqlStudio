@@ -2,6 +2,7 @@ import { Plus, X } from "lucide-react";
 import { useStudioStore } from "../../store/studio-store";
 import { cn } from "../../lib/cn";
 import { QueryFavorites } from "./QueryFavorites";
+import { QuerySnippets } from "./QuerySnippets";
 
 export function QueryTabs() {
   const tabs = useStudioStore((state) => state.queryTabs);
@@ -30,6 +31,7 @@ export function QueryTabs() {
         <Plus className="h-3.5 w-3.5" />
       </button>
       </div>
+      <QuerySnippets />
       <QueryFavorites />
     </div>
   );
