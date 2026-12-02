@@ -155,10 +155,10 @@ function DatabaseNode({ database, active }: { database: string; active: boolean 
 
 export function ObjectExplorer() {
   const profileId = useStudioStore((state) => state.activeConnectionRequest?.profile.id);
-  return <ConnectionExplorer key={profileId ?? "disconnected"} profileId={profileId} />;
+  return <ConnectionExplorer key={profileId ?? "disconnected"} />;
 }
 
-function ConnectionExplorer({ profileId }: { profileId?: string }) {
+function ConnectionExplorer() {
   const connectionName = useStudioStore((state) => state.activeConnectionName);
   const activeDatabase = useStudioStore((state) => state.activeDatabase);
   const databases = useStudioStore((state) => state.availableDatabases);
@@ -170,27 +170,13 @@ function ConnectionExplorer({ profileId }: { profileId?: string }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [storageError, setStorageError] = useState(false);
-  const storageKey = "sqlstudio.explorer.databases." + profileId;
-  const [selection, setSelection] = useState<string[] | null>(() => {
-    if (!profileId) return null;
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-      return Array.isArray(stored) && stored.every((name) => typeof name === "string") ? stored : null;
-    } catch {
-      return null;
-    }
-  });
+  const selection = useStudioStore((state) => state.visibleDatabaseSelection);
+  const setSelection = useStudioStore((state) => state.setVisibleDatabaseSelection);
   const visibleDatabases = selection === null ? databases : databases.filter((name) => selection.includes(name));
   const matchingDatabases = databases.filter((name) => name.toLowerCase().includes(search.trim().toLowerCase()));
 
   function saveSelection(next: string[] | null) {
-    setSelection(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      setStorageError(false);
-    } catch {
-      setStorageError(true);
-    }
+    setStorageError(!setSelection(next));
   }
 
   return <aside className="flex min-h-0 flex-col overflow-hidden bg-panel">

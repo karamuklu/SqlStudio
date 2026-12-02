@@ -27,6 +27,8 @@ interface StudioState {
   activeConnectionEnvironment: string;
   activeDatabase: string;
   availableDatabases: string[];
+  visibleDatabaseSelection: string[] | null;
+  setVisibleDatabaseSelection: (selection: string[] | null) => boolean;
   activeConnectionRequest: ConnectionRequest | null;
   databaseObjects: Record<string, DatabaseObject[]>;
   objectChildren: Record<string, DatabaseObject[]>;
@@ -59,9 +61,19 @@ interface StudioState {
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const errorMessage = (error: unknown) => String(error).replace(/^Error:\s*/, "");
 export const objectChildrenKey = (database: string, schema: string, objectName: string) => `${database}\u0000${schema}\u0000${objectName}`;
+const databaseSelectionKey = (id: string) => "sqlstudio.explorer.databases." + id;
+
+function readDatabaseSelection(id: string): string[] | null {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(databaseSelectionKey(id)) ?? "null");
+    return Array.isArray(stored) && stored.every((name) => typeof name === "string") ? stored : null;
+  } catch {
+    return null;
+  }
+}
 
 export const useStudioStore = create<StudioState>((set, get) => ({
-  theme: "dark",
+  theme: "light",
   explorerWidth: 248,
   resultsHeight: 360,
   activeQueryTab: "query-1",
@@ -74,6 +86,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   activeConnectionEnvironment: "development",
   activeDatabase: "master",
   availableDatabases: [],
+  visibleDatabaseSelection: null,
+  setVisibleDatabaseSelection: (visibleDatabaseSelection) => {
+    const profile = get().activeConnectionRequest?.profile;
+    if (!profile) return false;
+    set({ visibleDatabaseSelection });
+    try {
+      localStorage.setItem(databaseSelectionKey(profile.id), JSON.stringify(visibleDatabaseSelection));
+      return true;
+    } catch {
+      return false;
+    }
+  },
   activeConnectionRequest: null,
   databaseObjects: {},
   objectChildren: {},
@@ -102,8 +126,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   openConnectionManager: () => set({ connectionManagerOpen: true }),
   closeConnectionManager: () => set({ connectionManagerOpen: false }),
   activateConnection: async (request, databases) => {
+    const visibleDatabaseSelection = readDatabaseSelection(request.profile.id);
     const database = request.profile.database || databases[0] || "master";
     set({ activeConnectionName: request.profile.name, activeConnectionEnvironment: request.profile.environment, activeConnectionRequest: request, activeDatabase: database, availableDatabases: databases.length ? databases : [database], databaseObjects: {}, objectChildren: {}, explorerErrors: {}, explorerLoadingDatabases: [], explorerLoadingObjects: [], statusMessage: `${request.profile.name} bağlantısı seçildi` });
+    set({ visibleDatabaseSelection });
     await get().loadDatabaseObjects(database);
   },
   setActiveDatabase: async (activeDatabase) => {

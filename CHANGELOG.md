@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.15] - 2026-12-02
+
+- Share the Explorer database filter with the query database selector.
+- Start in light mode and render large query results in pages.
+
 ## [0.2.14] - 2026-12-02
 
 - Run selected SQL with Ctrl+Enter, F5 or the Run button.
