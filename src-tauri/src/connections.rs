@@ -242,7 +242,10 @@ fn build_config(request: &ConnectionRequest) -> Result<Config, String> {
     }
 
     match profile.auth_type.as_str() {
+        #[cfg(windows)]
         "integrated" => config.authentication(AuthMethod::Integrated),
+        #[cfg(not(windows))]
+        "integrated" => return Err("Windows kimlik doğrulaması bu platformda desteklenmiyor. SQL Server kullanıcı adı ve parolasıyla bağlanın.".to_string()),
         "sqlServer" => {
             if profile.username.trim().is_empty() {
                 return Err("SQL Server kimlik doğrulaması için kullanıcı adı zorunludur.".to_string());
