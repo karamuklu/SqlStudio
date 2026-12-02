@@ -52,7 +52,7 @@ interface StudioState {
   loadObjectChildren: (database: string, schema: string, objectName: string, force?: boolean) => Promise<DatabaseObject[]>;
   openObjectDefinition: (identifier: string, database?: string) => Promise<void>;
   refreshExplorer: () => Promise<void>;
-  runActiveQuery: () => Promise<void>;
+  runActiveQuery: (selection?: string) => Promise<void>;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -168,9 +168,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const loadedDatabases = Object.keys(databaseObjects);
     await Promise.all((loadedDatabases.length ? loadedDatabases : [activeDatabase]).map((database) => get().loadDatabaseObjects(database, true)));
   },
-  runActiveQuery: async () => {
+  runActiveQuery: async (selection) => {
     const state = get();
-    const sql = state.queryTabs.find((tab) => tab.id === state.activeQueryTab)?.content.trim() ?? "";
+    const sql = selection?.trim() || (state.queryTabs.find((tab) => tab.id === state.activeQueryTab)?.content.trim() ?? "");
     if (!state.activeConnectionRequest) {
       set({ activeResultTab: "messages", queryResult: { ...emptyResult, message: "Önce üst soldaki bağlantı düğmesinden bir bağlantı seçin." }, statusMessage: "Bağlantı seçilmedi" });
       return;

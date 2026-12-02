@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-02
+
+- Show SQL Server function parameter names inline in the editor.
+- Run selected SQL with F5 and distinguish query errors from connection errors.
+
 ## [0.2.11] - 2026-12-01
 
 - Append collision-free aliases when accepting table completions.

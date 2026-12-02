@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ConnectionProfile, ConnectionRequest, ConnectionTestResult, DatabaseObjectsResult, ObjectDefinitionResult, QueryExecutionResult, SqlInstanceInfo } from "../types/connections";
 
 export const connectionApi = {
+  functionParameters: (request: ConnectionRequest, database: string, identifier: string) => invoke<string[]>("load_function_parameters", { request, database, identifier }),
   load: () => invoke<ConnectionProfile[]>("load_connection_profiles"),
   save: (profiles: ConnectionProfile[]) => invoke<void>("save_connection_profiles", { profiles }),
   storePassword: (connectionId: string, password: string) => invoke<void>("store_connection_password", { connectionId, password }),
