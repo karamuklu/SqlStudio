@@ -6,6 +6,7 @@ import {
   Columns3,
   Database,
   Folder,
+  Filter,
   FunctionSquare,
   KeyRound,
   List,
@@ -153,6 +154,11 @@ function DatabaseNode({ database, active }: { database: string; active: boolean 
 }
 
 export function ObjectExplorer() {
+  const profileId = useStudioStore((state) => state.activeConnectionRequest?.profile.id);
+  return <ConnectionExplorer key={profileId ?? "disconnected"} profileId={profileId} />;
+}
+
+function ConnectionExplorer({ profileId }: { profileId?: string }) {
   const connectionName = useStudioStore((state) => state.activeConnectionName);
   const activeDatabase = useStudioStore((state) => state.activeDatabase);
   const databases = useStudioStore((state) => state.availableDatabases);
@@ -161,19 +167,69 @@ export function ObjectExplorer() {
   const refresh = useStudioStore((state) => state.refreshExplorer);
   const [serverOpen, setServerOpen] = useState(true);
   const [databasesOpen, setDatabasesOpen] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [storageError, setStorageError] = useState(false);
+  const storageKey = "sqlstudio.explorer.databases." + profileId;
+  const [selection, setSelection] = useState<string[] | null>(() => {
+    if (!profileId) return null;
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+      return Array.isArray(stored) && stored.every((name) => typeof name === "string") ? stored : null;
+    } catch {
+      return null;
+    }
+  });
+  const visibleDatabases = selection === null ? databases : databases.filter((name) => selection.includes(name));
+  const matchingDatabases = databases.filter((name) => name.toLowerCase().includes(search.trim().toLowerCase()));
+
+  function saveSelection(next: string[] | null) {
+    setSelection(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+    }
+  }
 
   return <aside className="flex min-h-0 flex-col overflow-hidden bg-panel">
     <div className="flex h-9 shrink-0 items-center border-b border-border px-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
       Object Explorer
-      <button type="button" disabled={!request || loading} title="Refresh" onClick={() => void refresh()} className="ml-auto rounded p-1 hover:bg-elevated disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /></button>
+      <button type="button" disabled={!request} aria-label="Görünür veritabanlarını seç" title="Görünür veritabanlarını seç" aria-expanded={pickerOpen}
+        onClick={() => setPickerOpen((open) => !open)} className={cn("ml-auto rounded p-1 hover:bg-elevated disabled:opacity-40", (pickerOpen || selection !== null) && "text-accent")}>
+        <Filter className="h-3.5 w-3.5" />
+      </button>
+      <button type="button" disabled={!request || loading} title="Refresh" onClick={() => void refresh()} className="rounded p-1 hover:bg-elevated disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /></button>
     </div>
+    {request && pickerOpen && <div className="shrink-0 border-b border-border p-2 text-xs">
+      <input aria-label="Veritabanı ara" placeholder="Veritabanı ara…" value={search} onChange={(event) => setSearch(event.target.value)}
+        className="w-full rounded border border-border bg-background px-2 py-1" />
+      <label className="my-1 flex items-center gap-2">
+        <input type="checkbox" checked={selection === null} onChange={(event) => saveSelection(event.target.checked ? null : [])} />
+        Tüm veritabanları
+      </label>
+      <div className="max-h-48 overflow-auto">
+        {matchingDatabases.map((database) => <label key={database} className="flex items-center gap-2 py-0.5">
+          <input type="checkbox" checked={selection === null || selection.includes(database)} onChange={(event) => {
+            const current = selection ?? databases;
+            saveSelection(event.target.checked ? [...current, database] : current.filter((name) => name !== database));
+          }} />
+          <span className="truncate" title={database}>{database}</span>
+        </label>)}
+        {!matchingDatabases.length && <p className="text-muted">Eşleşen veritabanı yok.</p>}
+      </div>
+      {storageError && <p role="status" className="text-red-400">Seçim bu oturumda geçerli. Kaydedilemedi.</p>}
+    </div>}
     <div className="min-h-0 flex-1 overflow-auto py-1 text-[12px]">
       {!request ? <button type="button" onClick={() => useStudioStore.getState().openConnectionManager()} className="m-2 rounded border border-border px-3 py-2 text-left text-muted hover:bg-elevated">Click to select a connection</button> : <ul>
         <li>
           <button type="button" onClick={() => setServerOpen((value) => !value)} className="flex h-6 min-w-max w-full items-center gap-1 bg-elevated px-1 text-left font-semibold"><Caret open={serverOpen} /><MonitorCog className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span>{connectionName}</span></button>
           {serverOpen && <ul><li>
-            <button type="button" onClick={() => setDatabasesOpen((value) => !value)} className="flex h-6 min-w-max w-full items-center gap-1 pl-[22px] pr-2 text-left hover:bg-elevated"><Caret open={databasesOpen} /><Folder className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span>Databases</span><span className="text-muted">({databases.length})</span></button>
-            {databasesOpen && <ul>{databases.map((database) => <DatabaseNode key={database} database={database} active={database === activeDatabase} />)}</ul>}
+            <button type="button" onClick={() => setDatabasesOpen((value) => !value)} className="flex h-6 min-w-max w-full items-center gap-1 pl-[22px] pr-2 text-left hover:bg-elevated"><Caret open={databasesOpen} /><Folder className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span>Databases</span><span className="text-muted">({selection === null ? databases.length : `${visibleDatabases.length}/${databases.length}`})</span></button>
+            {databasesOpen && <ul>{visibleDatabases.map((database) => <DatabaseNode key={database} database={database} active={database === activeDatabase} />)}
+              {!visibleDatabases.length && <li className="py-1 pl-9 text-muted"><button type="button" onClick={() => setPickerOpen(true)}>Veritabanı seç</button></li>}
+            </ul>}
           </li></ul>}
         </li>
       </ul>}

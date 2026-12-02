@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.13] - 2026-12-02
+
+- Filter Object Explorer databases with a searchable, per-connection selection.
+
 ## [0.2.12] - 2026-12-02
 
 - Show SQL Server function parameter names inline in the editor.
