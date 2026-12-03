@@ -12,10 +12,12 @@ export interface QueryTab {
   dirty: boolean;
 }
 
-const emptyResult: QueryExecutionResult = { columns: [], rows: [], durationMs: 0, message: "Henüz sorgu çalıştırılmadı.", truncated: false };
+const emptyResult: QueryExecutionResult = { resultSets: [], succeeded: false, durationMs: 0, message: "Henüz sorgu çalıştırılmadı." };
 
 interface StudioState {
   theme: Theme;
+  gridFontSize: number;
+  setGridFontSize: (size: number) => void;
   explorerWidth: number;
   resultsHeight: number;
   activeQueryTab: string;
@@ -107,6 +109,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   explorerLoadingObjects: [],
   queryRunning: false,
   queryResult: emptyResult,
+  gridFontSize: clamp(Number(localStorage.getItem("sqlstudio:grid-font-size")) || 11, 9, 24),
+  setGridFontSize: (size) => {
+    const gridFontSize = clamp(size, 9, 24);
+    localStorage.setItem("sqlstudio:grid-font-size", String(gridFontSize));
+    set({ gridFontSize });
+  },
   toggleTheme: () => set((state) => ({ theme: state.theme === "dark" ? "light" : "dark" })),
   setExplorerWidth: (width) => set({ explorerWidth: clamp(width, 190, 440) }),
   setResultsHeight: (height) => set({ resultsHeight: clamp(height, 190, 520) }),
@@ -198,6 +206,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
   runActiveQuery: async (selection) => {
     const state = get();
+    if (state.queryRunning) return;
     const selected = selection ?? (state.editorSelection?.tabId === state.activeQueryTab ? state.editorSelection.sql : "");
     const sql = selected.trim() || (state.queryTabs.find((tab) => tab.id === state.activeQueryTab)?.content.trim() ?? "");
     if (!state.activeConnectionRequest) {
@@ -211,7 +220,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ queryRunning: true, statusMessage: "Sorgu çalıştırılıyor…" });
     try {
       const queryResult = await connectionApi.execute(state.activeConnectionRequest, state.activeDatabase, sql);
-      set({ queryResult, activeResultTab: queryResult.columns.length ? "results" : "messages", statusMessage: `${queryResult.rows.length} satır · ${queryResult.durationMs} ms` });
+      set({ queryResult, activeResultTab: queryResult.resultSets.length ? "results" : "messages", statusMessage: !queryResult.succeeded ? "Sorgu hatası · Mesajlar sekmesine bakın" : `${queryResult.resultSets.reduce((count, result) => count + result.rows.length, 0)} satır · ${queryResult.durationMs} ms` });
     } catch (error) {
       set({ queryResult: { ...emptyResult, message: errorMessage(error) }, activeResultTab: "messages", statusMessage: "Sorgu hatası" });
     } finally {

@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.18] - 2026-12-03
+
+- Display each SQL Server result set in a separate grid with its own filters and pagination.
+- Add a persistent grid font size preference under Options.
+- Export SQL Server schema scripts and optionally send the snapshot to a private GitHub repository.
+
 ## [0.2.17] - 2026-12-02
 
 - Select and run the current statement with Ctrl+Enter.

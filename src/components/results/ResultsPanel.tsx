@@ -3,24 +3,17 @@ import { type ColumnDef, type ColumnFiltersState, type VisibilityState, flexRend
 import { ArrowDownToLine, Braces, ChevronDown, ChevronsUpDown, LoaderCircle } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { useStudioStore } from "../../store/studio-store";
-import type { QueryExecutionResult, SqlValue } from "../../types/connections";
+import type { QueryExecutionResult, QueryResultSet, SqlValue } from "../../types/connections";
 
 const numberFormat = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 12 });
 const pageSize = 250;
 
-function ResultTable({ result }: { result: QueryExecutionResult }) {
-  const [source, setSource] = useState(result);
+function ResultTable({ result }: { result: QueryResultSet }) {
+  const fontSize = useStudioStore((state) => state.gridFontSize);
   const [rows, setRows] = useState(result.rows);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number>();
   const [edit, setEdit] = useState<{ row: number; column: number; text: string }>();
-  if (source !== result) {
-    setSource(result);
-    setRows(result.rows);
-    setPage(0);
-    setSelected(undefined);
-    setEdit(undefined);
-  }
 
   function commitEdit() {
     if (!edit) return;
@@ -76,13 +69,13 @@ function ResultTable({ result }: { result: QueryExecutionResult }) {
       </div>
     </details>
     <div className="min-h-0 min-w-0 flex-1 overflow-auto" tabIndex={0} role="region" aria-label="Sorgu sonuç tablosu">
-    <table className="w-full table-fixed border-collapse font-mono text-[11px]" style={{ minWidth: 48 + table.getVisibleLeafColumns().reduce((width, column) => width + column.getSize(), 0) }}>
+    <table className="w-full table-fixed border-collapse font-mono" style={{ fontSize, minWidth: 48 + table.getVisibleLeafColumns().reduce((width, column) => width + column.getSize(), 0) }}>
       <thead className="sticky top-0 z-10 bg-elevated">
-        {table.getHeaderGroups().map((group) => <tr key={group.id}><th className="w-12 border-b border-r border-border" rowSpan={2} />{group.headers.map((header) => <th key={header.id} style={{ width: header.getSize() }} className="border-b border-r border-border px-2 py-1.5 text-left font-sans text-[11px] font-semibold"><button type="button" className="flex w-full items-center justify-between" onClick={(event) => {
+        {table.getHeaderGroups().map((group) => <tr key={group.id}><th className="w-12 border-b border-r border-border" rowSpan={2} />{group.headers.map((header) => <th key={header.id} style={{ width: header.getSize() }} className="border-b border-r border-border px-2 py-1.5 text-left font-sans font-semibold"><button type="button" className="flex w-full items-center justify-between" onClick={(event) => {
           setSelected(Number(header.column.id.slice("column-".length)));
           header.column.getToggleSortingHandler()?.(event);
         }}>{flexRender(header.column.columnDef.header, header.getContext())}{header.column.getIsSorted() === "desc" ? <ChevronDown className="h-3 w-3 text-accent" /> : <ChevronsUpDown className="h-3 w-3 text-muted" />}</button></th>)}</tr>)}
-        <tr>{table.getLeafHeaders().filter((header) => header.column.getIsVisible()).map((header) => <th key={`${header.id}-filter`} className="border-b border-r border-border px-1.5 py-1"><input value={(header.column.getFilterValue() ?? "") as string} onChange={(event) => header.column.setFilterValue(event.target.value)} placeholder="Filtre..." className="h-6 w-full rounded border border-border bg-background px-2 font-sans text-[10px] text-foreground outline-none placeholder:text-muted focus:border-accent" /></th>)}</tr>
+        <tr>{table.getLeafHeaders().filter((header) => header.column.getIsVisible()).map((header) => <th key={`${header.id}-filter`} className="border-b border-r border-border px-1.5 py-1"><input value={(header.column.getFilterValue() ?? "") as string} onChange={(event) => header.column.setFilterValue(event.target.value)} placeholder="Filtre..." className="h-6 w-full rounded border border-border bg-background px-2 font-sans text-foreground outline-none placeholder:text-muted focus:border-accent" /></th>)}</tr>
       </thead>
       <tbody>
         {pageRows.map((row, index) => <tr key={row.id} className="odd:bg-background even:bg-panel hover:bg-blue-500/10">
@@ -127,8 +120,28 @@ function ResultTable({ result }: { result: QueryExecutionResult }) {
       {selectedIndex === undefined ? "Toplam için bir sütun seçin. Düzenlemek için çift tıklayın." :
         (result.columns[selectedIndex] || "Sütun " + (selectedIndex + 1)) + (numericCount ? " · Toplam: " + numberFormat.format(sum) + " · " + numericCount + " sayısal değer" : " · Sayısal değer yok")}
       {rows !== result.rows && " · Yerel değişiklikler"}
+      {result.truncated && " · Sorgu başına 100.000 satır sınırına ulaşıldı."}
     </div>
   </div>;
+}
+
+function ResultGrids({ result }: { result: QueryExecutionResult }) {
+  const [active, setActive] = useState(0);
+  const [visited, setVisited] = useState([0]);
+  return <>
+    {result.resultSets.length > 1 && <nav aria-label="Sonuç kümeleri" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-2">
+      {result.resultSets.map((grid, index) => <button type="button" key={index} aria-pressed={active === index}
+        className={cn("shrink-0 border-b-2 border-transparent px-2 py-1 text-xs", active === index && "border-accent text-accent")}
+        onClick={() => {
+          setActive(index);
+          if (!visited.includes(index)) setVisited([...visited, index]);
+        }}>Sonuç {index + 1} · {numberFormat.format(grid.rows.length)} satır</button>)}
+    </nav>}
+    {!result.resultSets.length && <div className="flex flex-1 items-center justify-center text-xs text-muted">Sonuç döndüren bir sorgu çalıştırın.</div>}
+    {visited.map((index) => result.resultSets[index] && <div key={index} className={cn("min-h-0 min-w-0 flex-1 flex-col", active === index ? "flex" : "hidden")}>
+      <ResultTable result={result.resultSets[index]} />
+    </div>)}
+  </>;
 }
 
 export function ResultsPanel() {
@@ -136,9 +149,11 @@ export function ResultsPanel() {
   const setActiveTab = useStudioStore((state) => state.setActiveResultTab);
   const showMessage = useStudioStore((state) => state.showPhaseOneMessage);
   const result = useStudioStore((state) => state.queryResult);
+  const [lastResult, setLastResult] = useState({ result, version: 0 });
+  if (lastResult.result !== result) setLastResult({ result, version: lastResult.version + 1 });
   const running = useStudioStore((state) => state.queryRunning);
   return <section className="flex min-h-0 min-w-0 flex-col border-t border-border bg-panel">
     <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav>{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="flex-1" /><button type="button" onClick={() => showMessage("CSV dışa aktarma")} className="export-button"><ArrowDownToLine /> CSV</button><button type="button" onClick={() => showMessage("Excel dışa aktarma")} className="export-button"><ArrowDownToLine /> Excel</button><button type="button" onClick={() => showMessage("JSON dışa aktarma")} className="export-button"><Braces /> JSON</button></div>
-    {activeTab === "results" ? <ResultTable key={JSON.stringify(result.columns)} result={result} /> : activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}{result.truncated ? "\nİlk 100.000 satır gösteriliyor." : ""}</div> : <div className="flex flex-1 items-center justify-center text-xs text-muted">Yürütme planı henüz etkin değil.</div>}
+    {activeTab === "results" ? <ResultGrids key={lastResult.version} result={result} /> : activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}</div> : <div className="flex flex-1 items-center justify-center text-xs text-muted">Yürütme planı henüz etkin değil.</div>}
   </section>;
 }

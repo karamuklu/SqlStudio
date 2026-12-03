@@ -91,12 +91,17 @@ export interface ObjectDefinitionResult {
 
 export type SqlValue = string | number | boolean | null;
 
-export interface QueryExecutionResult {
+export interface QueryResultSet {
   columns: string[];
   rows: SqlValue[][];
+  truncated: boolean;
+}
+
+export interface QueryExecutionResult {
+  resultSets: QueryResultSet[];
+  succeeded: boolean;
   durationMs: number;
   message: string;
-  truncated: boolean;
 }
 
 export const createConnection = (index = 1): ConnectionProfile => ({
