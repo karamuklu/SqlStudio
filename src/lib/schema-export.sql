@@ -1,4 +1,5 @@
 SET NOCOUNT ON;
+DECLARE @column_separator nvarchar(2) = N',' + NCHAR(10);
 
 IF ISNULL(HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION'), 0) = 0
     THROW 50001, N'Sema aktarimi icin veritabani duzeyinde VIEW DEFINITION izni gerekli.', 1;
@@ -46,7 +47,7 @@ CROSS APPLY (
             + CASE WHEN c.is_column_set = 1 THEN N' COLUMN_SET FOR ALL_SPARSE_COLUMNS' ELSE N'' END
             + CASE WHEN c.is_nullable = 1 THEN N' NULL' ELSE N' NOT NULL' END
             + CASE WHEN dc.object_id IS NOT NULL THEN N' CONSTRAINT ' + QUOTENAME(dc.name) + N' DEFAULT ' + dc.definition ELSE N'' END
-        END), N',' + NCHAR(10)) WITHIN GROUP (ORDER BY c.column_id) AS definition
+        END), @column_separator) WITHIN GROUP (ORDER BY c.column_id) AS definition
     FROM sys.columns c
     JOIN sys.types ty ON ty.user_type_id = c.user_type_id
     LEFT JOIN sys.computed_columns cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id
