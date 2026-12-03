@@ -125,12 +125,19 @@ pub struct ObjectDefinitionResult {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QueryExecutionResult {
+pub struct QueryResultSet {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryExecutionResult {
+    pub result_sets: Vec<QueryResultSet>,
+    pub succeeded: bool,
     pub duration_ms: u128,
     pub message: String,
-    pub truncated: bool,
 }
 
 fn profiles_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -680,36 +687,44 @@ pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql
     let mut client = open_client(&request).await?;
     let query_timeout = Duration::from_secs(request.profile.query_timeout_seconds.max(1));
     let started = std::time::Instant::now();
-    let (columns, rows, truncated) = tokio::time::timeout(query_timeout, async {
+    const MAX_ROWS: usize = 100_000;
+    let mut result_sets: Vec<QueryResultSet> = Vec::new();
+    let mut row_count = 0;
+    let outcome = tokio::time::timeout(query_timeout, async {
         let mut stream = client.simple_query(&sql).await?;
-        let mut columns = Vec::new();
-        let mut rows = Vec::new();
-        let mut result_index = None;
-        let mut truncated = false;
         while let Some(item) = stream.try_next().await? {
             match item {
-                QueryItem::Metadata(metadata) if result_index.is_none() => {
-                    result_index = Some(metadata.result_index());
-                    columns = metadata.columns().iter().map(|column| column.name().to_string()).collect();
-                }
-                QueryItem::Row(row) if Some(row.result_index()) == result_index => {
-                    if rows.len() >= 100_000 {
-                        truncated = true;
-                        continue;
+                QueryItem::Metadata(metadata) => result_sets.push(QueryResultSet {
+                    columns: metadata.columns().iter().map(|column| column.name().to_string()).collect(),
+                    rows: Vec::new(),
+                    truncated: false,
+                }),
+                QueryItem::Row(row) => {
+                    if let Some(result) = result_sets.last_mut() {
+                        if row_count < MAX_ROWS {
+                            result.rows.push(row.cells().map(|(_, value)| column_value(value)).collect());
+                            row_count += 1;
+                        } else {
+                            result.truncated = true;
+                        }
                     }
-                    rows.push(row.cells().map(|(_, value)| column_value(value)).collect());
                 }
-                _ => {}
             }
         }
-        Ok::<_, tiberius::error::Error>((columns, rows, truncated))
-    })
-        .await
-        .map_err(|_| "Sorgu zaman aşımına uğradı.".to_string())?
-        .map_err(|error| format!("Sorgu çalıştırılamadı (veritabanı: {database}): {}", error_chain(&error)))?;
+        Ok::<_, tiberius::error::Error>(())
+    }).await;
     let duration_ms = started.elapsed().as_millis();
-    let message = if columns.is_empty() { format!("Sorgu başarıyla tamamlandı. ({duration_ms} ms)") } else { format!("{} satır döndü. ({duration_ms} ms)", rows.len()) };
-    Ok(QueryExecutionResult { columns, rows, duration_ms, message, truncated })
+    let succeeded = matches!(outcome, Ok(Ok(())));
+    let message = match outcome {
+        Err(_) => "Sorgu zaman aşımına uğradı.".to_string(),
+        Ok(Err(ref error)) => format!("Sorgu çalıştırılamadı (veritabanı: {database}): {}", error_chain(error)),
+        Ok(Ok(())) if result_sets.is_empty() => format!("Sorgu başarıyla tamamlandı. ({duration_ms} ms)"),
+        Ok(Ok(())) => format!("{} sonuç kümesi, {row_count} satır. ({duration_ms} ms)", result_sets.len()),
+    };
+    if !succeeded && result_sets.is_empty() {
+        return Err(message);
+    }
+    Ok(QueryExecutionResult { result_sets, succeeded, duration_ms, message })
 }
 
 #[tauri::command]
