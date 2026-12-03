@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.19] - 2026-12-03
+
+- Fix schema export when SQL Server catalog values use different collations.
+
 ## [0.2.18] - 2026-12-03
 
 - Display each SQL Server result set in a separate grid with its own filters and pagination.
