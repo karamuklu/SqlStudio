@@ -13,7 +13,7 @@ function ResultTable({ result }: { result: QueryResultSet }) {
   const [rows, setRows] = useState(result.rows);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number>();
-  const [selection, setSelection] = useState<{ kind: "all" } | { kind: "row"; row: number } | { kind: "cell"; row: number; column: number }>();
+  const [selection, setSelection] = useState<{ kind: "all" } | { kind: "rows"; anchor: number; rows: ReadonlySet<number> } | { kind: "cell"; row: number; column: number }>();
   const [filter, setFilter] = useState<string>();
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const [feedback, setFeedback] = useState("");
@@ -75,10 +75,22 @@ function ResultTable({ result }: { result: QueryResultSet }) {
     setSelection({ kind: "cell", row, column });
     setSelected(column);
   };
+  const selectRow = (row: number, extend: boolean) => {
+    const anchor = extend && selection?.kind === "rows" ? selection.anchor : row;
+    const anchorIndex = displayedRows.findIndex((item) => item.index === anchor);
+    const endIndex = displayedRows.findIndex((item) => item.index === row);
+    const range = anchorIndex < 0 ? [row] : displayedRows.slice(
+      Math.min(anchorIndex, endIndex), Math.max(anchorIndex, endIndex) + 1,
+    ).map((item) => item.index);
+    setSelected(undefined);
+    setSelection({ kind: "rows", anchor: anchorIndex < 0 ? row : anchor, rows: new Set(range) });
+  };
+  const rowSelected = (row: number) => selection?.kind === "all" || selection?.kind === "rows" && selection.rows.has(row);
   const selectionData = () => {
     const columnIndex = selection?.kind === "cell" ? selection.column : selection ? undefined : selectedIndex;
     const picked = columnIndex === undefined ? visibleColumns : visibleColumns.filter((column) => column.id === "column-" + columnIndex);
-    const pickedRows = selection && selection.kind !== "all" ? displayedRows.filter((row) => row.index === selection.row) : displayedRows;
+    const pickedRows = selection?.kind === "rows" ? displayedRows.filter((row) => selection.rows.has(row.index))
+      : selection?.kind === "cell" ? displayedRows.filter((row) => row.index === selection.row) : displayedRows;
     return {
       headers: picked.map((column) => String(column.columnDef.header)),
       cells: pickedRows.map((row) => picked.map((column) => String(row.getValue(column.id) ?? "NULL"))),
@@ -203,15 +215,15 @@ function ResultTable({ result }: { result: QueryResultSet }) {
       </thead>
       <tbody>
         {pageRows.map((row, index) => <tr key={row.id} className="odd:bg-background even:bg-panel hover:bg-blue-500/10">
-          <td className={cn("border-b border-r border-border text-center text-muted", (selection?.kind === "all" || selection?.kind === "row" && selection.row === row.index) && "bg-accent/20")}>
-            <button type="button" className="w-full py-1" aria-label={`${pageStart + index + 1}. satırı seç`} onClick={() => { setSelected(undefined); setSelection({ kind: "row", row: row.index }); }}>{pageStart + index + 1}</button>
+          <td className={cn("border-b border-r border-border text-center text-muted", rowSelected(row.index) && "bg-accent/20")}>
+            <button type="button" className="w-full py-1" aria-label={`${pageStart + index + 1}. satırı seç`} aria-pressed={rowSelected(row.index)} onClick={(event) => selectRow(row.index, event.shiftKey)}>{pageStart + index + 1}</button>
           </td>
           {row.getVisibleCells().map((cell) => {
             const column = Number(cell.column.id.slice("column-".length));
             const value = cell.getValue<SqlValue>();
             const editing = edit && edit.row === row.index && edit.column === column;
             const changed = value !== result.rows[row.index][column];
-            const picked = selection?.kind === "all" || selection?.row === row.index && (selection.kind === "row" || selection.column === column);
+            const picked = rowSelected(row.index) || selection?.kind === "cell" && selection.row === row.index && selection.column === column;
             return <td key={cell.id} onContextMenu={() => { if (!picked) selectCell(row.index, column); }} className={cn("truncate border-b border-r border-border", picked ? "bg-accent/20" : selectedIndex === column && "bg-accent/10", changed && "text-accent")}>
               {editing ? <input autoFocus aria-label="Hücre değeri" value={edit.text}
                 onFocus={(event) => event.currentTarget.select()}
@@ -264,6 +276,7 @@ function ResultTable({ result }: { result: QueryResultSet }) {
       {selectedIndex === undefined ? "Toplam için bir sütun seçin. Düzenlemek için çift tıklayın." :
         (result.columns[selectedIndex] || "Sütun " + (selectedIndex + 1)) + (numericCount ? " · Toplam: " + numberFormat.format(sum) + " · " + numericCount + " sayısal değer" : " · Sayısal değer yok")}
       {selection?.kind === "all" && ` · ${numberFormat.format(displayedRows.length)} satır × ${visibleColumns.length} sütun seçili`}
+      {selection?.kind === "rows" && ` · ${numberFormat.format(selection.rows.size)} satır seçili`}
       {feedback && " · " + feedback}
       {rows !== result.rows && " · Yerel değişiklikler"}
       {result.truncated && " · Sorgu başına 100.000 satır sınırına ulaşıldı."}
