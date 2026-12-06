@@ -1,5 +1,6 @@
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlStatementAt } from "../../lib/sql-language";
+import { attachColumnPicker } from "./ColumnPicker";
 import { connectionApi } from "../../lib/connection-api";
 import { expandSqlSnippet, readSqlSnippets, validSnippetTrigger } from "../../lib/sql-snippets";
 import type { ConnectionRequest } from "../../types/connections";
@@ -118,6 +119,7 @@ export function QueryEditor() {
     },
   );
   const handleMount: OnMount = (editor, monaco) => {
+    attachColumnPicker(editor, monaco);
     editor.onKeyDown((event) => {
       if (event.keyCode !== monaco.KeyCode.Enter || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.browserEvent.isComposing) return;
       const model = editor.getModel();
