@@ -1,5 +1,39 @@
 mod connections;
 
+use std::io::{ErrorKind, Write};
+use tauri::Manager;
+
+#[tauri::command]
+async fn save_schema_dump(app: tauri::AppHandle, filename: String, sql: String) -> Result<String, String> {
+    let Some(stem) = filename.strip_suffix(".sql") else {
+        return Err("Geçersiz SQL dosya adı.".to_string());
+    };
+    if stem.is_empty() || stem.len() > 400 || !stem.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.')) {
+        return Err("Geçersiz SQL dosya adı.".to_string());
+    }
+    let directory = app.path().download_dir()
+        .map_err(|error| format!("İndirilenler klasörü bulunamadı: {error}"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let stem = filename.trim_end_matches(".sql");
+        for index in 0..1000 {
+            let name = if index == 0 { filename.clone() } else { format!("{stem} ({index}).sql") };
+            let path = directory.join(name);
+            let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => file,
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(format!("SQL dosyası oluşturulamadı: {error}")),
+            };
+            if let Err(error) = file.write_all(sql.as_bytes()).and_then(|_| file.flush()) {
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("SQL dosyası kaydedilemedi: {error}"));
+            }
+            return Ok(path.to_string_lossy().into_owned());
+        }
+        Err("Bu adla çok fazla SQL dosyası var.".to_string())
+    }).await.map_err(|error| format!("SQL dosyası kaydedilemedi: {error}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -19,6 +53,7 @@ pub fn run() {
             connections::load_completion_columns,
             connections::execute_sql_query,
             connections::discover_sql_instances,
+            save_schema_dump,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SqlStudio");

@@ -19,7 +19,7 @@ import { useStudioStore } from "../../store/studio-store";
 import { StudioOptions } from "./StudioOptions";
 
 export function Toolbar() {
-  const [version, setVersion] = useState("0.2.20");
+  const [version, setVersion] = useState("0.2.21");
   const [updateLabel, setUpdateLabel] = useState("Güncellemeleri denetle");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const theme = useStudioStore((state) => state.theme);

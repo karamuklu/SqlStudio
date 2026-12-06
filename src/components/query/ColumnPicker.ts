@@ -40,7 +40,9 @@ export function attachColumnPicker(editor: monacoEditor.IStandaloneCodeEditor, m
     search.setAttribute("aria-label", "Sütun ara");
     search.className = "mb-1 w-full rounded border border-border bg-background px-2 py-1";
     const list = document.createElement("div");
-    list.className = "max-h-48 overflow-auto";
+    list.className = "max-h-48 overflow-y-auto overscroll-contain";
+    // Monaco handles wheel events on the editor surface. Let the list scroll itself.
+    list.addEventListener("wheel", (event) => event.stopPropagation(), { passive: true });
     const selected = new Set<string>();
     let endOffset = offset;
 

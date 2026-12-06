@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Settings } from "lucide-react";
 import { Button } from "../ui/button";
 import { useStudioStore } from "../../store/studio-store";
@@ -14,6 +15,7 @@ export function StudioOptions() {
   const [token, setToken] = useState("");
   const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof exportSchema>>>();
   const [status, setStatus] = useState("");
+  const [savedPath, setSavedPath] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function run(operation: () => Promise<void>) {
@@ -30,19 +32,18 @@ export function StudioOptions() {
 
   function download() {
     if (!snapshot) return;
-    const url = URL.createObjectURL(new Blob([snapshot.sql], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = snapshot.filename;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void run(async () => {
+      const path = await invoke<string>("save_schema_dump", { filename: snapshot.filename, sql: snapshot.sql });
+      setSavedPath(path);
+      setStatus("SQL dosyası kaydedildi.");
+    });
   }
 
   return <>
     <Button className="shrink-0" onClick={() => dialog.current?.showModal()}><Settings className="h-3.5 w-3.5" /> Seçenekler</Button>
     <dialog ref={dialog} aria-labelledby="studio-options-title"
       onCancel={(event) => { if (busy) event.preventDefault(); }}
-      onClose={() => { setToken(""); setSnapshot(undefined); setStatus(""); }}
+      onClose={() => { setToken(""); setSnapshot(undefined); setSavedPath(""); setStatus(""); }}
       className="w-[34rem] max-w-[95vw] rounded-lg border border-border bg-panel p-5 text-foreground backdrop:bg-black/50">
       <div className="flex items-center justify-between gap-4">
         <h2 id="studio-options-title" className="text-base font-semibold">Seçenekler</h2>
@@ -60,6 +61,7 @@ export function StudioOptions() {
           <Button variant="outline" disabled={!request || !database || busy} onClick={() => {
             if (!request) return;
             setSnapshot(undefined);
+            setSavedPath("");
             void run(async () => {
               const next = await exportSchema(request, database);
               setSnapshot(next);
@@ -68,6 +70,10 @@ export function StudioOptions() {
           }}>Şema dosyasını hazırla</Button>
           <Button variant="outline" disabled={!snapshot || busy} onClick={download}>SQL dosyasını indir</Button>
         </div>
+        {savedPath && <label className="block text-xs">SQL dosyasının tam yolu
+          <input value={savedPath} readOnly onFocus={(event) => event.currentTarget.select()}
+            className="mt-1 block w-full rounded border border-border bg-background px-2 py-1.5 font-mono" />
+        </label>}
         <label className="block text-xs">Özel GitHub deposu
           <input value={repository} disabled={busy} onChange={(event) => setRepository(event.target.value)} placeholder="sahip/depo" className="mt-1 block w-full rounded border border-border bg-background px-2 py-1.5" />
         </label>
