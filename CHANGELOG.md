@@ -4,7 +4,7 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
-## [0.2.23] - 2026-12-06
+## [0.2.23] - 2026-12-07
 
 - Add a local MCP server for individually approved read-only SQL requests.
 
