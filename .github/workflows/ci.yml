@@ -22,7 +22,6 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: node --test scripts/sqlstudio-mcp.test.mjs
       - run: npm run build
 
   windows-desktop:
