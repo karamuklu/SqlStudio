@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type ColumnDef, type ColumnFiltersState, type VisibilityState, flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
 import { ArrowDownToLine, Braces, ChevronDown, ChevronUp, ChevronsUpDown, Filter, LoaderCircle } from "lucide-react";
+import { ColumnValueFilter } from "./ColumnValueFilter";
+import { matchesValueFilter, type ValueFilter } from "../../lib/result-value-filter";
 import { cn } from "../../lib/cn";
 import { useStudioStore } from "../../store/studio-store";
 import type { QueryExecutionResult, QueryResultSet, SqlValue } from "../../types/connections";
@@ -14,7 +16,7 @@ function ResultTable({ result }: { result: QueryResultSet }) {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number>();
   const [selection, setSelection] = useState<{ kind: "all" } | { kind: "rows"; anchor: number; rows: ReadonlySet<number> } | { kind: "cell"; row: number; column: number }>();
-  const [filter, setFilter] = useState<string>();
+  const [filter, setFilter] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const [feedback, setFeedback] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
@@ -45,7 +47,7 @@ function ResultTable({ result }: { result: QueryResultSet }) {
     accessorFn: (row) => row[index],
     header: name || `(Sütun ${index + 1})`,
     size: 180,
-    filterFn: (row, columnId, value: string) => String(row.getValue(columnId) ?? "").toLocaleLowerCase("tr").includes(value.toLocaleLowerCase("tr")),
+    filterFn: (row, columnId, value: ValueFilter) => matchesValueFilter(value, row.getValue(columnId)),
   })), [result.columns]);
   const table = useReactTable({ data: rows, columns, state: { columnFilters, columnVisibility }, onColumnVisibilityChange: setColumnVisibility, onColumnFiltersChange: setColumnFilters, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getSortedRowModel: getSortedRowModel() });
 
@@ -193,22 +195,21 @@ function ResultTable({ result }: { result: QueryResultSet }) {
                   setSelection(undefined);
                   setSelected(Number(column.id.slice("column-".length)));
                 }}>{flexRender(column.columnDef.header, header.getContext())}</button>
-                <button type="button" title={label + " filtresi"} aria-label={label + " filtresi"} aria-expanded={filter === column.id}
+                <button type="button" title={label + " filtresi"} aria-label={label + " filtresi"} aria-expanded={filter?.id === column.id}
                   className={cn("rounded p-1 hover:bg-accent/10", column.getIsFiltered() ? "text-accent" : "text-muted")}
-                  onClick={() => setFilter(filter === column.id ? undefined : column.id)}><Filter className="h-3 w-3" /></button>
+                  onClick={(event) => setFilter(filter?.id === column.id ? undefined : { id: column.id, anchor: event.currentTarget })}><Filter className="h-3 w-3" /></button>
                 <button type="button" title={label + " sırala"} aria-label={label + " sırala"} onClick={column.getToggleSortingHandler()}
                   className={cn("rounded p-1 hover:bg-accent/10", sorted ? "text-accent" : "text-muted")}>
                   {sorted === "desc" ? <ChevronDown className="h-3 w-3" /> : sorted === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronsUpDown className="h-3 w-3" />}
                 </button>
               </div>
-              {filter === column.id && <div className="absolute left-0 top-full z-20 flex w-full gap-1 rounded border border-border bg-panel p-1 shadow-lg"
-                onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFilter(undefined); }}>
-                <input autoFocus aria-label={label + " filtre değeri"} value={(column.getFilterValue() ?? "") as string}
-                  onChange={(event) => { column.setFilterValue(event.target.value); setPage(0); }}
-                  onKeyDown={(event) => { if (event.key === "Enter" || event.key === "Escape") { setFilter(undefined); gridRef.current?.focus(); } }}
-                  placeholder="Filtre..." className="min-w-0 flex-1 rounded border border-border bg-background px-1 py-1 text-xs" />
-                <button type="button" className="px-1 text-xs text-accent" onClick={() => { column.setFilterValue(undefined); setPage(0); }}>Temizle</button>
-              </div>}
+              {filter?.id === column.id && <ColumnValueFilter anchor={filter.anchor} label={label}
+                rows={rows} column={Number(column.id.slice("column-".length))} value={column.getFilterValue() as ValueFilter | undefined}
+                onClose={() => setFilter(undefined)} onApply={(value) => {
+                  column.setFilterValue(value);
+                  setPage(0);
+                  setFilter(undefined);
+                }} />}
             </th>;
           })}
         </tr>)}
