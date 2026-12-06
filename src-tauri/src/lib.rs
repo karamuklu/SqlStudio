@@ -1,4 +1,5 @@
 mod connections;
+mod mcp;
 
 use std::io::{ErrorKind, Write};
 use tauri::Manager;
@@ -54,6 +55,8 @@ pub fn run() {
             connections::execute_sql_query,
             connections::discover_sql_instances,
             save_schema_dump,
+            mcp::mcp_pending,
+            mcp::mcp_decide,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SqlStudio");
