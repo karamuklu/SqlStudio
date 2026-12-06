@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.20] - 2026-12-06
+
+- Separate result column filtering, sorting, and selection.
+- Add result grid selection, copy, CSV, and print actions.
+- Insert multiple alias-qualified columns from the SQL editor.
+
 ## [0.2.19] - 2026-12-03
 
 - Fix schema export when SQL Server catalog values use different collations.
