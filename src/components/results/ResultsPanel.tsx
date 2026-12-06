@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type ColumnDef, type ColumnFiltersState, type VisibilityState, flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
-import { ArrowDownToLine, Braces, ChevronDown, ChevronsUpDown, LoaderCircle } from "lucide-react";
+import { ArrowDownToLine, Braces, ChevronDown, ChevronUp, ChevronsUpDown, Filter, LoaderCircle } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { useStudioStore } from "../../store/studio-store";
 import type { QueryExecutionResult, QueryResultSet, SqlValue } from "../../types/connections";
@@ -13,6 +13,21 @@ function ResultTable({ result }: { result: QueryResultSet }) {
   const [rows, setRows] = useState(result.rows);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number>();
+  const [selection, setSelection] = useState<{ kind: "all" } | { kind: "row"; row: number } | { kind: "cell"; row: number; column: number }>();
+  const [filter, setFilter] = useState<string>();
+  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const [feedback, setFeedback] = useState("");
+  const menuRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    menuRef.current?.querySelector("button")?.focus();
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenu(undefined);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [menu]);
   const [edit, setEdit] = useState<{ row: number; column: number; text: string }>();
 
   function commitEdit() {
@@ -54,6 +69,76 @@ function ResultTable({ result }: { result: QueryResultSet }) {
     }
   }
 
+  const visibleColumns = table.getVisibleLeafColumns();
+  const selectAll = () => { setSelection({ kind: "all" }); setSelected(undefined); };
+  const selectCell = (row: number, column: number) => {
+    setSelection({ kind: "cell", row, column });
+    setSelected(column);
+  };
+  const selectionData = () => {
+    const columnIndex = selection?.kind === "cell" ? selection.column : selection ? undefined : selectedIndex;
+    const picked = columnIndex === undefined ? visibleColumns : visibleColumns.filter((column) => column.id === "column-" + columnIndex);
+    const pickedRows = selection && selection.kind !== "all" ? displayedRows.filter((row) => row.index === selection.row) : displayedRows;
+    return {
+      headers: picked.map((column) => String(column.columnDef.header)),
+      cells: pickedRows.map((row) => picked.map((column) => String(row.getValue(column.id) ?? "NULL"))),
+    };
+  };
+  const copy = async (withHeaders: boolean) => {
+    const { headers, cells } = selectionData();
+    try {
+      await navigator.clipboard.writeText((withHeaders ? [headers, ...cells] : cells).map((row) => row.join("\t")).join("\r\n"));
+      setFeedback("Seçim kopyalandı.");
+    } catch {
+      setFeedback("Pano erişimi sağlanamadı.");
+    }
+  };
+  const save = () => {
+    const headers = visibleColumns.map((column) => String(column.columnDef.header));
+    const cells = displayedRows.map((row) => visibleColumns.map((column) => String(row.getValue(column.id) ?? "")));
+    const csv = [headers, ...cells].map((row) => row.map((value) => '"' + value.replaceAll('"', '""') + '"').join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sqlstudio-sonuclar.csv";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const print = () => {
+    const { headers, cells } = selectionData();
+    if (headers.length * cells.length > 50_000) {
+      setFeedback("Yazdırmak için daha küçük bir seçim yapın veya sonuçları CSV olarak kaydedin.");
+      return;
+    }
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;width:0;height:0;border:0";
+    document.body.append(frame);
+    const target = frame.contentDocument;
+    const printWindow = frame.contentWindow;
+    if (!target || !printWindow) { frame.remove(); return; }
+    target.title = "SqlStudio sonuçları";
+    const table = target.createElement("table");
+    table.style.cssText = "border-collapse:collapse;font:11px monospace";
+    for (const [index, values] of [headers, ...cells].entries()) {
+      const row = table.insertRow();
+      for (const value of values) {
+        const cell = target.createElement(index ? "td" : "th");
+        cell.style.cssText = "border:1px solid #aaa;padding:4px";
+        cell.textContent = value;
+        row.append(cell);
+      }
+    }
+    target.body.append(table);
+    printWindow.addEventListener("afterprint", () => frame.remove(), { once: true });
+    printWindow.print();
+  };
+  const menuActions = [
+    ["Kopyala", () => void copy(false), "Ctrl+C"],
+    ["Başlıklarla kopyala", () => void copy(true), "Ctrl+Shift+C"],
+    ["Tümünü seç", selectAll, "Ctrl+A"],
+    ["Sonuçları CSV olarak kaydet", save, ""],
+    ["Yazdır / Sayfa ayarı", print, ""],
+  ] as const;
   if (!result.columns.length) return <div className="flex flex-1 items-center justify-center text-xs text-muted">Sonuç döndüren bir sorgu çalıştırın.</div>;
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <details className="shrink-0 border-b border-border px-2 py-1 text-xs">
@@ -68,24 +153,66 @@ function ResultTable({ result }: { result: QueryResultSet }) {
         </div>
       </div>
     </details>
-    <div className="min-h-0 min-w-0 flex-1 overflow-auto" tabIndex={0} role="region" aria-label="Sorgu sonuç tablosu">
-    <table className="w-full table-fixed border-collapse font-mono" style={{ fontSize, minWidth: 48 + table.getVisibleLeafColumns().reduce((width, column) => width + column.getSize(), 0) }}>
+    <div ref={gridRef} className="min-h-0 min-w-0 flex-1 overflow-auto" tabIndex={0} role="region" aria-label="Sorgu sonuç tablosu"
+      onKeyDown={(event) => {
+        if (event.target instanceof HTMLInputElement || !(event.ctrlKey || event.metaKey)) return;
+        const key = event.key.toLowerCase();
+        if (key !== "a" && key !== "c") return;
+        event.preventDefault();
+        if (key === "a") selectAll();
+        else void copy(event.shiftKey);
+      }}
+      onContextMenu={(event) => {
+        if (event.target instanceof HTMLInputElement) return;
+        event.preventDefault();
+        setMenu({ x: Math.max(4, Math.min(event.clientX, window.innerWidth - 260)), y: Math.max(4, Math.min(event.clientY, window.innerHeight - 190)) });
+      }}>
+    <table className="w-full table-fixed border-collapse font-mono" style={{ fontSize, minWidth: 48 + visibleColumns.reduce((width, column) => width + column.getSize(), 0) }}>
       <thead className="sticky top-0 z-10 bg-elevated">
-        {table.getHeaderGroups().map((group) => <tr key={group.id}><th className="w-12 border-b border-r border-border" rowSpan={2} />{group.headers.map((header) => <th key={header.id} style={{ width: header.getSize() }} className="border-b border-r border-border px-2 py-1.5 text-left font-sans font-semibold"><button type="button" className="flex w-full items-center justify-between" onClick={(event) => {
-          setSelected(Number(header.column.id.slice("column-".length)));
-          header.column.getToggleSortingHandler()?.(event);
-        }}>{flexRender(header.column.columnDef.header, header.getContext())}{header.column.getIsSorted() === "desc" ? <ChevronDown className="h-3 w-3 text-accent" /> : <ChevronsUpDown className="h-3 w-3 text-muted" />}</button></th>)}</tr>)}
-        <tr>{table.getLeafHeaders().filter((header) => header.column.getIsVisible()).map((header) => <th key={`${header.id}-filter`} className="border-b border-r border-border px-1.5 py-1"><input value={(header.column.getFilterValue() ?? "") as string} onChange={(event) => header.column.setFilterValue(event.target.value)} placeholder="Filtre..." className="h-6 w-full rounded border border-border bg-background px-2 font-sans text-foreground outline-none placeholder:text-muted focus:border-accent" /></th>)}</tr>
+        {table.getHeaderGroups().map((group) => <tr key={group.id}>
+          <th className="w-12 border-b border-r border-border"><button type="button" className={cn("block h-8 w-full hover:bg-accent/10", selection?.kind === "all" && "bg-accent/20")} aria-label="Tüm satır ve sütunları seç" aria-pressed={selection?.kind === "all"} onClick={selectAll} /></th>
+          {group.headers.map((header) => {
+            const column = header.column;
+            const label = String(column.columnDef.header);
+            const sorted = column.getIsSorted();
+            return <th key={header.id} style={{ width: header.getSize() }} className="relative border-b border-r border-border px-2 py-1 text-left font-sans font-semibold">
+              <div className="flex items-center gap-1">
+                <button type="button" className="min-w-0 flex-1 truncate text-left" title={label} onClick={() => {
+                  setSelection(undefined);
+                  setSelected(Number(column.id.slice("column-".length)));
+                }}>{flexRender(column.columnDef.header, header.getContext())}</button>
+                <button type="button" title={label + " filtresi"} aria-label={label + " filtresi"} aria-expanded={filter === column.id}
+                  className={cn("rounded p-1 hover:bg-accent/10", column.getIsFiltered() ? "text-accent" : "text-muted")}
+                  onClick={() => setFilter(filter === column.id ? undefined : column.id)}><Filter className="h-3 w-3" /></button>
+                <button type="button" title={label + " sırala"} aria-label={label + " sırala"} onClick={column.getToggleSortingHandler()}
+                  className={cn("rounded p-1 hover:bg-accent/10", sorted ? "text-accent" : "text-muted")}>
+                  {sorted === "desc" ? <ChevronDown className="h-3 w-3" /> : sorted === "asc" ? <ChevronUp className="h-3 w-3" /> : <ChevronsUpDown className="h-3 w-3" />}
+                </button>
+              </div>
+              {filter === column.id && <div className="absolute left-0 top-full z-20 flex w-full gap-1 rounded border border-border bg-panel p-1 shadow-lg"
+                onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFilter(undefined); }}>
+                <input autoFocus aria-label={label + " filtre değeri"} value={(column.getFilterValue() ?? "") as string}
+                  onChange={(event) => { column.setFilterValue(event.target.value); setPage(0); }}
+                  onKeyDown={(event) => { if (event.key === "Enter" || event.key === "Escape") { setFilter(undefined); gridRef.current?.focus(); } }}
+                  placeholder="Filtre..." className="min-w-0 flex-1 rounded border border-border bg-background px-1 py-1 text-xs" />
+                <button type="button" className="px-1 text-xs text-accent" onClick={() => { column.setFilterValue(undefined); setPage(0); }}>Temizle</button>
+              </div>}
+            </th>;
+          })}
+        </tr>)}
       </thead>
       <tbody>
         {pageRows.map((row, index) => <tr key={row.id} className="odd:bg-background even:bg-panel hover:bg-blue-500/10">
-          <td className="border-b border-r border-border px-2 py-1 text-center text-muted">{pageStart + index + 1}</td>
+          <td className={cn("border-b border-r border-border text-center text-muted", (selection?.kind === "all" || selection?.kind === "row" && selection.row === row.index) && "bg-accent/20")}>
+            <button type="button" className="w-full py-1" aria-label={`${pageStart + index + 1}. satırı seç`} onClick={() => { setSelected(undefined); setSelection({ kind: "row", row: row.index }); }}>{pageStart + index + 1}</button>
+          </td>
           {row.getVisibleCells().map((cell) => {
             const column = Number(cell.column.id.slice("column-".length));
             const value = cell.getValue<SqlValue>();
             const editing = edit && edit.row === row.index && edit.column === column;
             const changed = value !== result.rows[row.index][column];
-            return <td key={cell.id} className={cn("truncate border-b border-r border-border", selectedIndex === column && "bg-accent/10", changed && "text-accent")}>
+            const picked = selection?.kind === "all" || selection?.row === row.index && (selection.kind === "row" || selection.column === column);
+            return <td key={cell.id} onContextMenu={() => { if (!picked) selectCell(row.index, column); }} className={cn("truncate border-b border-r border-border", picked ? "bg-accent/20" : selectedIndex === column && "bg-accent/10", changed && "text-accent")}>
               {editing ? <input autoFocus aria-label="Hücre değeri" value={edit.text}
                 onFocus={(event) => event.currentTarget.select()}
                 onChange={(event) => setEdit({ ...edit, text: event.target.value })}
@@ -95,7 +222,7 @@ function ResultTable({ result }: { result: QueryResultSet }) {
                   if (event.key === "Escape") setEdit(undefined);
                 }}
                 className="w-full bg-background px-2 py-1.5 outline outline-1 outline-accent" />
-                : <button type="button" onClick={() => setSelected(column)}
+                : <button type="button" onClick={() => selectCell(row.index, column)}
                   onDoubleClick={() => setEdit({ row: row.index, column, text: String(value ?? "") })}
                   onKeyDown={(event) => {
                     if (event.key !== "F2") return;
@@ -111,6 +238,23 @@ function ResultTable({ result }: { result: QueryResultSet }) {
       </tbody>
     </table>
     </div>
+    {menu && <div ref={menuRef} role="menu" aria-label="Sonuç işlemleri" style={{ left: menu.x, top: menu.y }}
+      className="fixed z-50 w-64 rounded border border-border bg-panel p-1 shadow-lg"
+      onKeyDown={(event) => {
+        const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+        const focused = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.key === "Escape") { setMenu(undefined); gridRef.current?.focus(); }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          buttons[(focused + buttons.length + (event.key === "ArrowDown" ? 1 : -1)) % buttons.length]?.focus();
+        }
+      }}>
+      {menuActions.map(([label, action, shortcut]) => <button key={label} type="button" role="menuitem"
+        className="flex w-full justify-between rounded px-2 py-1.5 text-left text-xs hover:bg-elevated focus:bg-elevated"
+        onClick={() => { action(); setMenu(undefined); gridRef.current?.focus(); }}>
+        <span>{label}</span><span className="text-muted">{shortcut}</span>
+      </button>)}
+    </div>}
     {pageCount > 1 && <nav aria-label="Sonuç sayfaları" className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-1 text-xs">
       <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="text-accent disabled:opacity-40">Önceki</button>
       <span>{currentPage + 1}/{pageCount} · {numberFormat.format(displayedRows.length)} satır</span>
@@ -119,6 +263,8 @@ function ResultTable({ result }: { result: QueryResultSet }) {
     <div className="shrink-0 border-t border-border px-3 py-1 text-xs text-muted" aria-live="polite">
       {selectedIndex === undefined ? "Toplam için bir sütun seçin. Düzenlemek için çift tıklayın." :
         (result.columns[selectedIndex] || "Sütun " + (selectedIndex + 1)) + (numericCount ? " · Toplam: " + numberFormat.format(sum) + " · " + numericCount + " sayısal değer" : " · Sayısal değer yok")}
+      {selection?.kind === "all" && ` · ${numberFormat.format(displayedRows.length)} satır × ${visibleColumns.length} sütun seçili`}
+      {feedback && " · " + feedback}
       {rows !== result.rows && " · Yerel değişiklikler"}
       {result.truncated && " · Sorgu başına 100.000 satır sınırına ulaşıldı."}
     </div>

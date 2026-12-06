@@ -221,6 +221,14 @@ export function registerSqlParameterHints(
   });
 }
 
+export async function resolveCompletionColumns(sql: string, alias: string, objects = metadataResolver()) {
+  const reference = extractTableReferences(sql).get(unquoteIdentifier(alias).toUpperCase());
+  const known = resolveAliasObject(sql, alias, objects);
+  const object = known ?? (reference ? { schema: reference.schema ?? "", name: reference.name, kind: "table" as const } : undefined);
+  const columns = object ? (object.columns?.length ? object.columns : await columnResolver(object)) : [];
+  return { object, columns };
+}
+
 export function registerSqlCompletionProvider(monaco: Monaco) {
   return monaco.languages.registerCompletionItemProvider("sql", {
     triggerCharacters: [".", " ", "@"],
@@ -266,10 +274,7 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
       const aliasAccess = objectContext ? null : textBeforeCursor.match(new RegExp("(" + aliasIdentifier + ")" + String.raw`\s*\.\s*([\p{L}\p{M}\p{N}_$#]*)$`, "u"));
       if (aliasAccess) {
         const sql = sqlStatementAt(model.getValue(), model.getOffsetAt(position)).sql;
-        const reference = extractTableReferences(sql).get(unquoteIdentifier(aliasAccess[1]).toUpperCase());
-        const known = resolveAliasObject(sql, aliasAccess[1], objects);
-        const object = known ?? (reference ? { schema: reference.schema ?? "", name: reference.name, kind: "table" as const } : undefined);
-        const columns = object ? (object.columns?.length ? object.columns : await columnResolver(object)) : [];
+        const { object, columns } = await resolveCompletionColumns(sql, aliasAccess[1], objects);
         return {
             suggestions: rankSqlCompletions(columns, aliasAccess[2], (column) => column).map((column, index) => ({
             label: column,
