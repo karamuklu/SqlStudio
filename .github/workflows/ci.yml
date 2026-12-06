@@ -37,6 +37,8 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Test MCP SQL validation
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib mcp::tests
       - name: Build unsigned CI installers
         run: npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - uses: actions/upload-artifact@v4
