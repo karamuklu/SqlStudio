@@ -680,6 +680,12 @@ pub async fn load_function_parameters(request: ConnectionRequest, database: Stri
 
 #[tauri::command]
 pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql: String) -> Result<QueryExecutionResult, String> {
+    execute_query_with_limits(request, database, sql, 100_000, None).await
+}
+
+pub(crate) async fn execute_query_with_limits(
+    request: ConnectionRequest, database: String, sql: String, max_rows: usize, max_bytes: Option<usize>,
+) -> Result<QueryExecutionResult, String> {
     if sql.trim().is_empty() {
         return Err("Çalıştırılacak SQL sorgusu boş.".to_string());
     }
@@ -687,26 +693,39 @@ pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql
     let mut client = open_client(&request).await?;
     let query_timeout = Duration::from_secs(request.profile.query_timeout_seconds.max(1));
     let started = std::time::Instant::now();
-    const MAX_ROWS: usize = 100_000;
+    let mut output_bytes = 0;
+    let mut stopped = false;
     let mut result_sets: Vec<QueryResultSet> = Vec::new();
     let mut row_count = 0;
     let outcome = tokio::time::timeout(query_timeout, async {
         let mut stream = client.simple_query(&sql).await?;
         while let Some(item) = stream.try_next().await? {
             match item {
-                QueryItem::Metadata(metadata) => result_sets.push(QueryResultSet {
-                    columns: metadata.columns().iter().map(|column| column.name().to_string()).collect(),
-                    rows: Vec::new(),
-                    truncated: false,
-                }),
+                QueryItem::Metadata(metadata) => {
+                    result_sets.push(QueryResultSet {
+                        columns: metadata.columns().iter().map(|column| column.name().to_string()).collect(),
+                        rows: Vec::new(),
+                        truncated: false,
+                    });
+                }
                 QueryItem::Row(row) => {
                     if let Some(result) = result_sets.last_mut() {
-                        if row_count < MAX_ROWS {
-                            result.rows.push(row.cells().map(|(_, value)| column_value(value)).collect());
-                            row_count += 1;
-                        } else {
+                        if row_count >= max_rows {
                             result.truncated = true;
+                            if max_bytes.is_some() { stopped = true; break; }
+                            continue;
                         }
+                        let values: Vec<_> = row.cells().map(|(_, value)| column_value(value)).collect();
+                        if let Some(limit) = max_bytes {
+                            output_bytes += values.iter().map(|value| value.to_string().len() + 1).sum::<usize>();
+                            if output_bytes > limit {
+                                result.truncated = true;
+                                stopped = true;
+                                break;
+                            }
+                        }
+                        result.rows.push(values);
+                        row_count += 1;
                     }
                 }
             }
@@ -718,6 +737,7 @@ pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql
     let message = match outcome {
         Err(_) => "Sorgu zaman aşımına uğradı.".to_string(),
         Ok(Err(ref error)) => format!("Sorgu çalıştırılamadı (veritabanı: {database}): {}", error_chain(error)),
+        Ok(Ok(())) if stopped => format!("{row_count} satır döndü. MCP sonuç sınırına ulaşıldı. ({duration_ms} ms)"),
         Ok(Ok(())) if result_sets.is_empty() => format!("Sorgu başarıyla tamamlandı. ({duration_ms} ms)"),
         Ok(Ok(())) => format!("{} sonuç kümesi, {row_count} satır. ({duration_ms} ms)", result_sets.len()),
     };
