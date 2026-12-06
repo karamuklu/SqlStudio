@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.21] - 2026-12-06
+
+- Fix mouse-wheel scrolling in the column picker.
+- Select result row ranges with Shift.
+- Show the full path of saved schema dumps.
+
 ## [0.2.20] - 2026-12-06
 
 - Separate result column filtering, sorting, and selection.
