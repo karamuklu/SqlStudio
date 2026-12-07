@@ -22,7 +22,7 @@ export function QueryTabs() {
             activeTab === tab.id && "border-border border-b-background bg-background text-foreground",
           )}
         >
-          <button type="button" onClick={() => setActiveTab(tab.id)} className="h-full px-3">{tab.title}</button>
+          <button type="button" onClick={() => setActiveTab(tab.id)} className="h-full px-3">{tab.title}{tab.database && <span className="ml-2 rounded bg-elevated px-1.5 py-0.5 text-[10px] text-accent" title={tab.database}>{tab.database}</span>}</button>
           {tab.dirty && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Kaydedilmemiş değişiklik" />}
           <button type="button" onClick={() => closeQueryTab(tab.id)} className="mx-1 rounded p-1 opacity-60 hover:bg-elevated hover:opacity-100" aria-label={`${tab.title} sekmesini kapat`}><X className="h-3 w-3" /></button>
         </div>
