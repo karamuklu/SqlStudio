@@ -4,6 +4,7 @@ import { ArrowDownToLine, Braces, ChevronDown, ChevronUp, ChevronsUpDown, Filter
 import { ExecutionPlan } from "./ExecutionPlan";
 import { ColumnValueFilter } from "./ColumnValueFilter";
 import { matchesValueFilter, type ValueFilter } from "../../lib/result-value-filter";
+import { connectionApi, getGridSource } from "../../lib/connection-api";
 import { cn } from "../../lib/cn";
 import { useStudioStore } from "../../store/studio-store";
 import type { QueryExecutionResult, QueryResultSet, SqlValue } from "../../types/connections";
@@ -11,7 +12,7 @@ import type { QueryExecutionResult, QueryResultSet, SqlValue } from "../../types
 const numberFormat = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 12 });
 const pageSize = 250;
 
-function ResultTable({ result }: { result: QueryResultSet }) {
+function ResultTable({ result, source }: { result: QueryResultSet; source: ReturnType<typeof getGridSource> }) {
   const fontSize = useStudioStore((state) => state.gridFontSize);
   const [rows, setRows] = useState(result.rows);
   const [page, setPage] = useState(0);
@@ -33,13 +34,66 @@ function ResultTable({ result }: { result: QueryResultSet }) {
   }, [menu]);
   const [edit, setEdit] = useState<{ row: number; column: number; text: string }>();
 
-  function commitEdit() {
+  const [savedRows, setSavedRows] = useState(result.rows);
+  const [pending, setPending] = useState<ReadonlySet<number>>(new Set());
+  const saving = useRef(false);
+  const [savingRow, setSavingRow] = useState<number>();
+  const [saveBlocked, setSaveBlocked] = useState(false);
+
+  function updateLocalRow(index: number, values: SqlValue[]) {
+    setRows((current) => current.map((row, rowIndex) => rowIndex === index ? values : row));
+  }
+
+  function stageEdit() {
     if (!edit) return;
-    const original = rows[edit.row][edit.column];
-    const value = edit.text === String(original ?? "") ? original : edit.text;
-    if (value !== original) setRows((current) => current.map((row, index) =>
-      index === edit.row ? row.map((cell, column) => column === edit.column ? value : cell) : row));
+    const original = savedRows[edit.row][edit.column];
+    const current = rows[edit.row][edit.column];
+    const value = edit.text === String(original ?? "") && original !== null ? original
+      : edit.text === String(current ?? "") ? current : edit.text;
+    const values = rows[edit.row].map((cell, column) => column === edit.column ? value : cell);
+    updateLocalRow(edit.row, values);
+    setPending((previous) => {
+      const next = new Set(previous);
+      if (values.some((cell, column) => cell !== savedRows[edit.row][column])) next.add(edit.row);
+      else next.delete(edit.row);
+      return next;
+    });
     setEdit(undefined);
+    gridRef.current?.focus();
+    return values;
+  }
+
+  async function saveRow(index: number, values = rows[index]) {
+    if (saving.current || saveBlocked) return;
+    const original = savedRows[index];
+    const edits = values.flatMap((value, column) =>
+      value === original[column] ? [] : [{ column, text: String(value ?? "") }]);
+    if (!edits.length) return;
+    if (!source || source.request.profile.readonly) {
+      setFeedback("Bu sonuç yalnızca yerel olarak düzenlenebilir.");
+      return;
+    }
+    saving.current = true;
+    setSavingRow(index);
+    setFeedback("Satır kaydediliyor…");
+    try {
+      const updated = await connectionApi.updateGridRow(source, result.columns, original, edits);
+      setSavedRows((current) => current.map((row, rowIndex) => rowIndex === index ? updated : row));
+      updateLocalRow(index, updated);
+      setPending((previous) => {
+        const next = new Set(previous);
+        next.delete(index);
+        return next;
+      });
+      setFeedback("1 satır kaydedildi.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith("Kaydetme sonucu doğrulanamadı.")) setSaveBlocked(true);
+      setFeedback(message);
+    } finally {
+      saving.current = false;
+      setSavingRow(undefined);
+    }
   }
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -172,6 +226,16 @@ function ResultTable({ result }: { result: QueryResultSet }) {
       onKeyDown={(event) => {
         if (event.target instanceof HTMLInputElement || !(event.ctrlKey || event.metaKey)) return;
         const key = event.key.toLowerCase();
+        if (key === "enter") {
+          const focusedRow = (event.target as HTMLElement).closest<HTMLElement>("[data-result-row]");
+          const row = focusedRow ? Number(focusedRow.dataset.resultRow) : selection?.kind === "cell" ? selection.row : undefined;
+          if (row !== undefined) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) void saveRow(row);
+          }
+          return;
+        }
         if (key !== "a" && key !== "c") return;
         event.preventDefault();
         if (key === "a") selectAll();
@@ -216,7 +280,7 @@ function ResultTable({ result }: { result: QueryResultSet }) {
         </tr>)}
       </thead>
       <tbody>
-        {pageRows.map((row, index) => <tr key={row.id} className="odd:bg-background even:bg-panel hover:bg-blue-500/10">
+        {pageRows.map((row, index) => <tr key={row.id} data-result-row={row.index} className="odd:bg-background even:bg-panel hover:bg-blue-500/10">
           <td className={cn("border-b border-r border-border text-center text-muted", rowSelected(row.index) && "bg-accent/20")}>
             <button type="button" className="w-full py-1" aria-label={`${pageStart + index + 1}. satırı seç`} aria-pressed={rowSelected(row.index)} onClick={(event) => selectRow(row.index, event.shiftKey)}>{pageStart + index + 1}</button>
           </td>
@@ -224,7 +288,7 @@ function ResultTable({ result }: { result: QueryResultSet }) {
             const column = Number(cell.column.id.slice("column-".length));
             const value = cell.getValue<SqlValue>();
             const editing = edit && edit.row === row.index && edit.column === column;
-            const changed = value !== result.rows[row.index][column];
+            const changed = value !== savedRows[row.index][column];
             const picked = rowSelected(row.index) || selection?.kind === "cell" && selection.row === row.index && selection.column === column;
             return <td key={cell.id} onContextMenu={() => { if (!picked) selectCell(row.index, column); }} className={cn("truncate border-b border-r border-border", picked ? "bg-accent/20" : selectedIndex === column && "bg-accent/10", changed && "text-accent")}>
               {editing ? <input autoFocus aria-label="Hücre değeri" value={edit.text}
@@ -232,14 +296,23 @@ function ResultTable({ result }: { result: QueryResultSet }) {
                 onChange={(event) => setEdit({ ...edit, text: event.target.value })}
                 onBlur={() => setEdit(undefined)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") commitEdit();
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (event.repeat) return;
+                    const values = stageEdit();
+                    if (values && (event.ctrlKey || event.metaKey)) void saveRow(row.index, values);
+                  }
                   if (event.key === "Escape") setEdit(undefined);
                 }}
                 className="w-full bg-background px-2 py-1.5 outline outline-1 outline-accent" />
                 : <button type="button" onClick={() => selectCell(row.index, column)}
-                  onDoubleClick={() => setEdit({ row: row.index, column, text: String(value ?? "") })}
+                  onDoubleClick={() => {
+                    if (savingRow !== row.index) setEdit({ row: row.index, column, text: String(value ?? "") });
+                  }}
                   onKeyDown={(event) => {
-                    if (event.key !== "F2") return;
+                    if (event.key !== "F2" || savingRow === row.index) return;
+                    selectCell(row.index, column);
                     event.preventDefault();
                     setEdit({ row: row.index, column, text: String(value ?? "") });
                   }}
@@ -280,7 +353,7 @@ function ResultTable({ result }: { result: QueryResultSet }) {
       {selection?.kind === "all" && ` · ${numberFormat.format(displayedRows.length)} satır × ${visibleColumns.length} sütun seçili`}
       {selection?.kind === "rows" && ` · ${numberFormat.format(selection.rows.size)} satır seçili`}
       {feedback && " · " + feedback}
-      {rows !== result.rows && " · Yerel değişiklikler"}
+      {pending.size > 0 && ` · ${pending.size} satır kaydedilmeyi bekliyor${source && !source.request.profile.readonly ? ` · ${source.request.profile.name} / ${source.database} · Ctrl+Enter` : " · Yerel değişiklikler"}`}
       {result.truncated && " · Sorgu başına 100.000 satır sınırına ulaşıldı."}
     </div>
   </div>;
@@ -300,7 +373,7 @@ function ResultGrids({ result }: { result: QueryExecutionResult }) {
     </nav>}
     {!result.resultSets.length && <div className="flex flex-1 items-center justify-center text-xs text-muted">Sonuç döndüren bir sorgu çalıştırın.</div>}
     {visited.map((index) => result.resultSets[index] && <div key={index} className={cn("min-h-0 min-w-0 flex-1 flex-col", active === index ? "flex" : "hidden")}>
-      <ResultTable result={result.resultSets[index]} />
+      <ResultTable result={result.resultSets[index]} source={getGridSource(result)} />
     </div>)}
   </>;
 }
@@ -315,6 +388,9 @@ export function ResultsPanel() {
   const running = useStudioStore((state) => state.queryRunning);
   return <section className="flex min-h-0 min-w-0 flex-col border-t border-border bg-panel">
     <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav>{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="flex-1" /><button type="button" onClick={() => showMessage("CSV dışa aktarma")} className="export-button"><ArrowDownToLine /> CSV</button><button type="button" onClick={() => showMessage("Excel dışa aktarma")} className="export-button"><ArrowDownToLine /> Excel</button><button type="button" onClick={() => showMessage("JSON dışa aktarma")} className="export-button"><Braces /> JSON</button></div>
-    {activeTab === "results" ? <ResultGrids key={lastResult.version} result={result} /> : activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}</div> : <ExecutionPlan />}
+    <div hidden={activeTab !== "results"} className={cn("min-h-0 flex-1 flex-col", activeTab === "results" && "flex")}>
+      <ResultGrids key={lastResult.version} result={result} />
+    </div>
+    {activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}</div> : activeTab === "plan" ? <ExecutionPlan /> : null}
   </section>;
 }

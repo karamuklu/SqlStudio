@@ -714,6 +714,177 @@ pub async fn estimate_sql_plan(request: ConnectionRequest, database: String, sql
     Ok(plans)
 }
 
+#[derive(Deserialize)]
+pub struct GridEdit {
+    column: usize,
+    text: String,
+}
+
+const GRID_READ_ONLY: &str = "Bu sonuç güncellenemiyor. Bir tablodan, bütün birincil anahtar sütunlarını içeren tek bir SELECT çalıştırın.";
+
+fn grid_value_matches(server: &Value, original: &Value) -> bool {
+    match (server, original) {
+        (Value::Number(server), Value::Number(original)) if server.is_f64() => {
+            // JSON.stringify serializes whole floating-point values as integers.
+            server.as_f64() == original.as_f64()
+        }
+        _ => server == original,
+    }
+}
+
+fn grid_identifier(name: &str) -> String {
+    format!("[{}]", name.replace(']', "]]"))
+}
+
+#[tauri::command]
+pub async fn update_grid_row(
+    request: ConnectionRequest,
+    database: String,
+    sql: String,
+    result_columns: Vec<String>,
+    original: Vec<Value>,
+    edits: Vec<GridEdit>,
+) -> Result<Vec<Value>, String> {
+    use sqlparser::{ast::{SetExpr, Statement, TableFactor}, dialect::MsSqlDialect, parser::Parser};
+    use tiberius::Query;
+
+    if request.profile.readonly {
+        return Err("Bağlantı salt okunur.".into());
+    }
+    let statements = Parser::parse_sql(&MsSqlDialect {}, &sql).map_err(|_| GRID_READ_ONLY)?;
+    let [Statement::Query(query)] = statements.as_slice() else { return Err(GRID_READ_ONLY.into()); };
+    let SetExpr::Select(select) = query.body.as_ref() else { return Err(GRID_READ_ONLY.into()); };
+    let [from] = select.from.as_slice() else { return Err(GRID_READ_ONLY.into()); };
+    let TableFactor::Table { args: None, name, .. } = &from.relation else { return Err(GRID_READ_ONLY.into()); };
+    if query.with.is_some() || select.into.is_some() || !from.joins.is_empty() || name.0.len() > 2 {
+        return Err(GRID_READ_ONLY.into());
+    }
+
+    let request = request_for_database(request, &database)?;
+    let mut client = open_client(&request).await?;
+    let timeout = Duration::from_secs(request.profile.query_timeout_seconds.max(1));
+    let sql_error = |error: tiberius::error::Error| error_chain(&error);
+
+    let values = tokio::time::timeout(timeout, async {
+        // Resolve base-column lineage and the complete primary key on the server.
+        let metadata = client.query(r#"
+            SELECT d.name, d.source_schema, d.source_table, d.source_column, c.column_id,
+                   c.system_type_id, d.is_updateable, c.is_identity, c.is_computed,
+                   c.generated_always_type, ic.key_ordinal,
+                   (SELECT COUNT(*) FROM sys.index_columns AS k
+                    WHERE k.object_id = i.object_id AND k.index_id = i.index_id AND k.key_ordinal > 0) AS key_count
+            FROM sys.dm_exec_describe_first_result_set(@P1, NULL, 1) AS d
+            LEFT JOIN sys.schemas AS s ON s.name = d.source_schema
+            LEFT JOIN sys.tables AS t ON t.schema_id = s.schema_id AND t.name = d.source_table
+                 AND d.source_server IS NULL AND d.source_database = DB_NAME()
+            LEFT JOIN sys.columns AS c ON c.object_id = t.object_id AND c.name = d.source_column
+            LEFT JOIN sys.indexes AS i ON i.object_id = t.object_id AND i.is_primary_key = 1
+            LEFT JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+                 AND ic.column_id = c.column_id AND ic.key_ordinal > 0
+            WHERE d.is_hidden = 0
+            ORDER BY d.column_ordinal
+        "#, &[&sql]).await.map_err(sql_error)?.into_first_result().await.map_err(sql_error)?;
+
+        let Some(first) = metadata.first() else { return Err(GRID_READ_ONLY.into()); };
+        let schema = first.get::<&str, _>("source_schema");
+        let table = first.get::<&str, _>("source_table");
+        let key_count = first.get::<i32, _>("key_count").unwrap_or(0) as usize;
+        let matches_table = match name.0.as_slice() {
+            [name] => table.is_some_and(|actual| actual.eq_ignore_ascii_case(&name.value)),
+            [prefix, name] => schema.is_some_and(|actual| actual.eq_ignore_ascii_case(&prefix.value))
+                && table.is_some_and(|actual| actual.eq_ignore_ascii_case(&name.value)),
+            _ => false,
+        };
+        if !matches_table || key_count == 0 || metadata.len() != original.len()
+            || !metadata.iter().map(|column| column.get::<&str, _>("name")).eq(result_columns.iter().map(|name| Some(name.as_str())))
+            || edits.is_empty()
+        {
+            return Err(GRID_READ_ONLY.into());
+        }
+        let target = format!("{}.{}", grid_identifier(schema.ok_or(GRID_READ_ONLY)?), grid_identifier(table.ok_or(GRID_READ_ONLY)?));
+        let mut columns = Vec::new();
+        let mut keys = Vec::new();
+        let mut ids = std::collections::HashSet::new();
+        for (index, column) in metadata.iter().enumerate() {
+            let id = column.get::<i32, _>("column_id").ok_or(GRID_READ_ONLY)?;
+            if column.get::<&str, _>("source_schema") != schema
+                || column.get::<&str, _>("source_table") != table || !ids.insert(id)
+            {
+                return Err(GRID_READ_ONLY.into());
+            }
+            columns.push(grid_identifier(column.get::<&str, _>("source_column").ok_or(GRID_READ_ONLY)?));
+            if column.get::<u8, _>("key_ordinal").is_some() {
+                let value = match (column.get::<u8, _>("system_type_id"), &original[index]) {
+                    (Some(36 | 167 | 175 | 231 | 239), Value::String(text)) => text.clone(),
+                    (Some(48 | 52 | 56 | 127), Value::Number(number)) if number.as_i64().is_some_and(|n| n.unsigned_abs() <= 9_007_199_254_740_991) => number.to_string(),
+                    _ => return Err("Birincil anahtar değeri güvenle eşleştirilemedi.".into()),
+                };
+                keys.push((index, value));
+            }
+        }
+        if keys.len() != key_count { return Err(GRID_READ_ONLY.into()); }
+        let mut changed = std::collections::HashSet::new();
+        let mut assignments = Vec::new();
+        for (index, edit) in edits.iter().enumerate() {
+            let column = metadata.get(edit.column).ok_or(GRID_READ_ONLY)?;
+            // Only types with a supported textual input representation are writable.
+            let supported = matches!(column.get::<u8, _>("system_type_id"),
+                Some(36 | 40 | 41 | 42 | 43 | 48 | 52 | 56 | 58 | 59 | 60 | 61 | 62 | 104 | 106 | 108 | 122 | 127 | 167 | 175 | 231 | 239));
+            if !supported || !changed.insert(edit.column)
+                || column.get::<u8, _>("key_ordinal").is_some()
+                || column.get::<u8, _>("generated_always_type") != Some(0)
+                || column.get::<bool, _>("is_updateable") != Some(true)
+                || column.get::<bool, _>("is_identity") != Some(false)
+                || column.get::<bool, _>("is_computed") != Some(false)
+            {
+                return Err(format!("{} sütunu bu sonuçtan güncellenemiyor.", columns[edit.column]));
+            }
+            assignments.push(format!("{} = @P{}", columns[edit.column], keys.len() + index + 1));
+        }
+        let predicate = keys.iter().enumerate().map(|(i, (column, _))|
+            format!("{} = @P{}", columns[*column], i + 1)).collect::<Vec<_>>().join(" AND ");
+        let projection = columns.join(", ");
+
+        client.simple_query("SET XACT_ABORT ON; SET ANSI_WARNINGS ON; BEGIN TRANSACTION;").await
+            .map_err(sql_error)?.into_results().await.map_err(sql_error)?;
+        let mut before = Query::new(format!("SELECT {projection} FROM {target} WITH (UPDLOCK, HOLDLOCK) WHERE {predicate}"));
+        for (_, value) in &keys { before.bind(value.clone()); }
+        let prior = before.query(&mut client).await.map_err(sql_error)?.into_first_result().await.map_err(sql_error)?;
+        if prior.len() != 1 || !prior[0].cells().zip(&original)
+            .all(|((_, value), original)| grid_value_matches(&column_value(value), original))
+        {
+            return Err("Satır değişmiş veya silinmiş. Sorguyu yeniden çalıştırın.".into());
+        }
+
+        let mut update = Query::new(format!(
+            "DECLARE @changed TABLE (n int); UPDATE {target} SET {} OUTPUT 1 INTO @changed WHERE {predicate}; SELECT COUNT(*) AS sqlstudio_updated FROM @changed;",
+            assignments.join(", ")
+        ));
+        for (_, value) in &keys { update.bind(value.clone()); }
+        for edit in &edits { update.bind(edit.text.clone()); }
+        let counts = update.query(&mut client).await.map_err(sql_error)?.into_results().await.map_err(sql_error)?;
+        if counts.last().and_then(|rows| rows.first()).and_then(|row| row.try_get::<i32, _>("sqlstudio_updated").ok().flatten()) != Some(1) {
+            return Err("Güncelleme tam olarak bir satırı etkilemedi.".into());
+        }
+
+        let mut after = Query::new(format!("SELECT {projection} FROM {target} WHERE {predicate}"));
+        for (_, value) in &keys { after.bind(value.clone()); }
+        let mut rows = after.query(&mut client).await.map_err(sql_error)?.into_first_result().await.map_err(sql_error)?;
+        let row = rows.pop().filter(|_| rows.is_empty()).ok_or("Güncellenen satır doğrulanamadı.")?;
+        Ok::<_, String>(row.cells().map(|(_, value)| column_value(value)).collect::<Vec<_>>())
+    }).await.map_err(|_| "Satır güncelleme zaman aşımına uğradı. Sorguyu yeniden çalıştırın.".to_string())??;
+
+    // Any early return drops the dedicated connection and SQL Server rolls back.
+    let commit = tokio::time::timeout(timeout, async {
+        client.simple_query("COMMIT TRANSACTION;").await?.into_results().await
+    }).await;
+    if !matches!(commit, Ok(Ok(_))) {
+        return Err("Kaydetme sonucu doğrulanamadı. Tekrar denemeden önce sorguyu yeniden çalıştırın.".into());
+    }
+    Ok(values)
+}
+
+
 #[tauri::command]
 pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql: String) -> Result<QueryExecutionResult, String> {
     execute_query_with_limits(request, database, sql, 100_000, None).await
