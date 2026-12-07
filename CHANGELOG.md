@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.24] - 2026-12-07
+
+- Keep the active database with each SQL tab.
+- Show estimated SQL Server execution plans.
+- Format T-SQL with Ctrl+Alt+L.
+
 ## [0.2.23] - 2026-12-07
 
 - Add a local MCP server for individually approved read-only SQL requests.
