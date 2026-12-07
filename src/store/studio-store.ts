@@ -10,6 +10,9 @@ export interface QueryTab {
   title: string;
   content: string;
   dirty: boolean;
+  database?: string;
+  connectionId?: string;
+  plan?: { xml: string[]; message?: string };
 }
 
 const emptyResult: QueryExecutionResult = { resultSets: [], succeeded: false, durationMs: 0, message: "Henüz sorgu çalıştırılmadı." };
@@ -57,6 +60,7 @@ interface StudioState {
   loadObjectChildren: (database: string, schema: string, objectName: string, force?: boolean) => Promise<DatabaseObject[]>;
   openObjectDefinition: (identifier: string, database?: string) => Promise<void>;
   refreshExplorer: () => Promise<void>;
+  showExecutionPlan: () => Promise<void>;
   runActiveQuery: (selection?: string) => Promise<void>;
   editorSelection?: { tabId: string; sql: string };
 }
@@ -118,31 +122,53 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   toggleTheme: () => set((state) => ({ theme: state.theme === "dark" ? "light" : "dark" })),
   setExplorerWidth: (width) => set({ explorerWidth: clamp(width, 190, 440) }),
   setResultsHeight: (height) => set({ resultsHeight: clamp(height, 190, 520) }),
-  setActiveQueryTab: (activeQueryTab) => set({ activeQueryTab }),
+  setActiveQueryTab: (activeQueryTab) => {
+    const state = get();
+    const tab = state.queryTabs.find((item) => item.id === activeQueryTab);
+    set({ activeQueryTab, editorSelection: undefined });
+    if (tab && !tab.connectionId && state.activeConnectionRequest) {
+      void get().setActiveDatabase(state.activeDatabase);
+    } else if (tab?.database && tab.connectionId === state.activeConnectionRequest?.profile.id) {
+      set({ activeDatabase: tab.database });
+      void get().loadDatabaseObjects(tab.database);
+    }
+  },
   addQueryTab: () => set((state) => {
     const id = `query-${state.nextQueryNumber}`;
-    return { queryTabs: [...state.queryTabs, { id, title: `Sorgu ${state.nextQueryNumber}.sql`, content: "", dirty: false }], activeQueryTab: id, nextQueryNumber: state.nextQueryNumber + 1 };
+    return { queryTabs: [...state.queryTabs, { id, title: `Sorgu ${state.nextQueryNumber}.sql`, content: "", dirty: false, database: state.activeConnectionRequest ? state.activeDatabase : undefined, connectionId: state.activeConnectionRequest?.profile.id }], activeQueryTab: id, nextQueryNumber: state.nextQueryNumber + 1 };
   }),
-  closeQueryTab: (id) => set((state) => {
+  closeQueryTab: (id) => {
+    const state = get();
     const index = state.queryTabs.findIndex((tab) => tab.id === id);
     const queryTabs = state.queryTabs.filter((tab) => tab.id !== id);
     const activeQueryTab = state.activeQueryTab === id ? (queryTabs[Math.min(index, queryTabs.length - 1)]?.id ?? "") : state.activeQueryTab;
-    return { queryTabs, activeQueryTab };
-  }),
-  updateQueryContent: (id, content) => set((state) => ({ queryTabs: state.queryTabs.map((tab) => tab.id === id ? { ...tab, content, dirty: content.length > 0 } : tab) })),
+    set({ queryTabs });
+    if (state.activeQueryTab === id) get().setActiveQueryTab(activeQueryTab);
+  },
+  updateQueryContent: (id, content) => set((state) => ({ queryTabs: state.queryTabs.map((tab) => tab.id === id ? { ...tab, content, dirty: content.length > 0, plan: content === tab.content ? tab.plan : undefined } : tab) })),
   setActiveResultTab: (activeResultTab) => set({ activeResultTab }),
   showPhaseOneMessage: (feature) => set({ statusMessage: `${feature} henüz etkin değil` }),
   openConnectionManager: () => set({ connectionManagerOpen: true }),
   closeConnectionManager: () => set({ connectionManagerOpen: false }),
   activateConnection: async (request, databases) => {
     const visibleDatabaseSelection = readDatabaseSelection(request.profile.id);
-    const database = request.profile.database || databases[0] || "master";
+    const tab = get().queryTabs.find((item) => item.id === get().activeQueryTab);
+    const database = (tab?.connectionId === request.profile.id && tab.database && (!databases.length || databases.includes(tab.database)) ? tab.database : undefined)
+      || request.profile.database || databases[0] || "master";
     set({ activeConnectionName: request.profile.name, activeConnectionEnvironment: request.profile.environment, activeConnectionRequest: request, activeDatabase: database, availableDatabases: databases.length ? databases : [database], databaseObjects: {}, objectChildren: {}, explorerErrors: {}, explorerLoadingDatabases: [], explorerLoadingObjects: [], statusMessage: `${request.profile.name} bağlantısı seçildi` });
     set({ visibleDatabaseSelection });
-    await get().loadDatabaseObjects(database);
+    if (!tab?.connectionId || tab.connectionId === request.profile.id) await get().setActiveDatabase(database);
+    else await get().loadDatabaseObjects(database);
   },
   setActiveDatabase: async (activeDatabase) => {
-    set({ activeDatabase, statusMessage: `${activeDatabase} aktif veritabanı olarak seçildi` });
+    set((state) => ({
+      activeDatabase,
+      queryTabs: state.queryTabs.map((tab) => tab.id === state.activeQueryTab && state.activeConnectionRequest
+        ? { ...tab, database: activeDatabase, connectionId: state.activeConnectionRequest.profile.id,
+          plan: tab.database === activeDatabase && tab.connectionId === state.activeConnectionRequest.profile.id ? tab.plan : undefined }
+        : tab),
+      statusMessage: `${activeDatabase} aktif veritabanı olarak seçildi`,
+    }));
     await get().loadDatabaseObjects(activeDatabase);
   },
   loadDatabaseObjects: async (database, force = false) => {
@@ -190,8 +216,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const id = `definition-${crypto.randomUUID()}`;
       const title = `${object.schema}.${object.name}.sql`;
       set((current) => ({
-        queryTabs: [...current.queryTabs, { id, title, content: asAlterDefinition(object.definition), dirty: false }],
+        queryTabs: [...current.queryTabs, { id, title, content: asAlterDefinition(object.definition), dirty: false, database: database ?? state.activeDatabase, connectionId: state.activeConnectionRequest?.profile.id }],
         activeQueryTab: id,
+        activeDatabase: database ?? state.activeDatabase,
         statusMessage: `${object.kind}: ${object.schema}.${object.name}`,
       }));
     } catch (error) {
@@ -204,13 +231,46 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const loadedDatabases = Object.keys(databaseObjects);
     await Promise.all((loadedDatabases.length ? loadedDatabases : [activeDatabase]).map((database) => get().loadDatabaseObjects(database, true)));
   },
+  showExecutionPlan: async () => {
+    const state = get();
+    const tab = state.queryTabs.find((item) => item.id === state.activeQueryTab);
+    if (!tab || state.queryRunning) return;
+    const selection = state.editorSelection?.tabId === tab.id ? state.editorSelection.sql : undefined;
+    const sql = selection?.trim() || tab.content.trim();
+    const writePlan = (plan: QueryTab["plan"]) => set((current) => ({
+      queryTabs: current.queryTabs.map((item) => item.id === tab.id && item.database === tab.database
+        && item.connectionId === tab.connectionId && item.content === tab.content ? { ...item, plan } : item),
+    }));
+    set({ activeResultTab: "plan" });
+    if (!state.activeConnectionRequest || tab.connectionId && tab.connectionId !== state.activeConnectionRequest.profile.id || !sql) {
+      writePlan({ xml: [], message: sql ? "Sekmenin bağlı olduğu bağlantıyı seçin." : "Editöre bir SQL sorgusu yazın." });
+      return;
+    }
+    set({ queryRunning: true, statusMessage: "Tahmini plan alınıyor…" });
+    writePlan({ xml: [], message: "Tahmini plan alınıyor…" });
+    try {
+      const xml = await connectionApi.executionPlan(state.activeConnectionRequest, tab.database ?? state.activeDatabase, sql);
+      writePlan({ xml });
+      set({ statusMessage: "Tahmini plan hazır" });
+    } catch (error) {
+      writePlan({ xml: [], message: errorMessage(error) });
+      set({ statusMessage: "Yürütme planı alınamadı" });
+    } finally {
+      set({ queryRunning: false });
+    }
+  },
   runActiveQuery: async (selection) => {
     const state = get();
     if (state.queryRunning) return;
     const selected = selection ?? (state.editorSelection?.tabId === state.activeQueryTab ? state.editorSelection.sql : "");
-    const sql = selected.trim() || (state.queryTabs.find((tab) => tab.id === state.activeQueryTab)?.content.trim() ?? "");
+    const tab = state.queryTabs.find((item) => item.id === state.activeQueryTab);
+    const sql = selected.trim() || tab?.content.trim() || "";
     if (!state.activeConnectionRequest) {
       set({ activeResultTab: "messages", queryResult: { ...emptyResult, message: "Önce üst soldaki bağlantı düğmesinden bir bağlantı seçin." }, statusMessage: "Bağlantı seçilmedi" });
+      return;
+    }
+    if (tab?.connectionId && tab.connectionId !== state.activeConnectionRequest.profile.id) {
+      set({ activeResultTab: "messages", queryResult: { ...emptyResult, message: "Sekmenin bağlı olduğu bağlantıyı seçin veya veritabanı listesinden yeni bir hedef belirleyin." }, statusMessage: "Sekmenin bağlantısı etkin değil" });
       return;
     }
     if (!sql) {
@@ -219,7 +279,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     set({ queryRunning: true, statusMessage: "Sorgu çalıştırılıyor…" });
     try {
-      const queryResult = await connectionApi.execute(state.activeConnectionRequest, state.activeDatabase, sql);
+      const queryResult = await connectionApi.execute(state.activeConnectionRequest, tab?.database ?? state.activeDatabase, sql);
       set({ queryResult, activeResultTab: queryResult.resultSets.length ? "results" : "messages", statusMessage: !queryResult.succeeded ? "Sorgu hatası · Mesajlar sekmesine bakın" : `${queryResult.resultSets.reduce((count, result) => count + result.rows.length, 0)} satır · ${queryResult.durationMs} ms` });
     } catch (error) {
       set({ queryResult: { ...emptyResult, message: errorMessage(error) }, activeResultTab: "messages", statusMessage: "Sorgu hatası" });
