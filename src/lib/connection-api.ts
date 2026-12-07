@@ -13,6 +13,7 @@ export const connectionApi = {
   objects: (request: ConnectionRequest, database: string) => invoke<DatabaseObjectsResult>("load_database_objects", { request, database }),
   objectChildren: (request: ConnectionRequest, database: string, schema: string, objectName: string) => invoke<DatabaseObjectsResult>("load_object_children", { request, database, schema, objectName }),
   objectDefinition: (request: ConnectionRequest, database: string, identifier: string) => invoke<ObjectDefinitionResult>("load_object_definition", { request, database, identifier }),
+  executionPlan: (request: ConnectionRequest, database: string, sql: string) => invoke<string[]>("estimate_sql_plan", { request, database, sql }),
   execute: (request: ConnectionRequest, database: string, sql: string) => invoke<QueryExecutionResult>("execute_sql_query", { request, database, sql }),
   instances: (host: string) => invoke<SqlInstanceInfo[]>("discover_sql_instances", { host }),
 };
