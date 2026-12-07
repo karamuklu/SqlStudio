@@ -119,6 +119,30 @@ export function QueryEditor() {
     },
   );
   const handleMount: OnMount = (editor, monaco) => {
+    editor.addAction({
+      id: "sqlstudio.format-sql",
+      label: "SQL biçimlendir",
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyL],
+      async run() {
+        const model = editor.getModel();
+        const selection = editor.getSelection();
+        if (!model || !selection || editor.getOption(monaco.editor.EditorOption.readOnly)) return;
+        const range = selection.isEmpty() ? model.getFullModelRange() : selection;
+        const original = model.getValueInRange(range);
+        if (!original.trim()) return;
+        const version = model.getVersionId();
+        try {
+          const { format } = await import("sql-formatter");
+          const formatted = format(original, { language: "transactsql", tabWidth: 4, keywordCase: "upper" });
+          if (editor.getModel() !== model || model.getVersionId() !== version || original === formatted) return;
+          editor.pushUndoStop();
+          editor.executeEdits("sqlstudio.format-sql", [{ range, text: formatted }]);
+          editor.pushUndoStop();
+        } catch {
+          useStudioStore.setState({ statusMessage: "SQL biçimlendirilemedi. Sorgunun yazımını kontrol edin." });
+        }
+      },
+    });
     attachColumnPicker(editor, monaco);
     editor.onKeyDown((event) => {
       if (event.keyCode !== monaco.KeyCode.Enter || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.browserEvent.isComposing) return;
