@@ -20,18 +20,23 @@ import { McpApproval } from "./McpApproval";
 import { StudioOptions } from "./StudioOptions";
 
 export function Toolbar() {
-  const [version, setVersion] = useState("0.2.23");
+  const [version, setVersion] = useState("0.2.24");
   const [updateLabel, setUpdateLabel] = useState("Güncellemeleri denetle");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const theme = useStudioStore((state) => state.theme);
   const toggleTheme = useStudioStore((state) => state.toggleTheme);
   const showMessage = useStudioStore((state) => state.showPhaseOneMessage);
   const runActiveQuery = useStudioStore((state) => state.runActiveQuery);
+  const showExecutionPlan = useStudioStore((state) => state.showExecutionPlan);
   const queryRunning = useStudioStore((state) => state.queryRunning);
   const openConnectionManager = useStudioStore((state) => state.openConnectionManager);
   const activeConnectionName = useStudioStore((state) => state.activeConnectionName);
   const activeConnectionEnvironment = useStudioStore((state) => state.activeConnectionEnvironment);
   const activeDatabase = useStudioStore((state) => state.activeDatabase);
+  const otherConnection = useStudioStore((state) => {
+    const tab = state.queryTabs.find((item) => item.id === state.activeQueryTab);
+    return Boolean(tab?.connectionId && tab.connectionId !== state.activeConnectionRequest?.profile.id);
+  });
   const availableDatabases = useStudioStore((state) => state.availableDatabases);
   const databaseSelection = useStudioStore((state) => state.visibleDatabaseSelection);
   const visibleDatabases = databaseSelection === null ? availableDatabases : availableDatabases.filter((name) => databaseSelection.includes(name));
@@ -86,7 +91,7 @@ export function Toolbar() {
         <span className={`h-2 w-2 rounded-full ${activeConnectionEnvironment === "production" ? "bg-red-500" : "bg-emerald-500"}`} />
         {activeConnectionName}
       </Button>
-      <label className="relative shrink-0"><span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2"><Database className="h-3.5 w-3.5" /></span><select aria-label="Aktif veritabanı" value={activeDatabase} onChange={(event) => void setActiveDatabase(event.target.value)} className="h-8 appearance-none rounded-md border border-border bg-panel pl-7 pr-7 text-xs font-medium outline-none hover:bg-elevated">{!visibleDatabases.includes(activeDatabase) && <option value={activeDatabase} disabled hidden>{activeDatabase}{availableDatabases.length ? " (filtre dışında)" : ""}</option>}{visibleDatabases.map((name) => <option key={name}>{name}</option>)}</select><ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2" /></label>
+      <label className="relative shrink-0"><span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2"><Database className="h-3.5 w-3.5" /></span><select aria-label="Aktif veritabanı" value={otherConnection ? "" : activeDatabase} onChange={(event) => void setActiveDatabase(event.target.value)} className="h-8 appearance-none rounded-md border border-border bg-panel pl-7 pr-7 text-xs font-medium outline-none hover:bg-elevated">{otherConnection && <option value="" disabled>Veritabanı seç</option>}{!visibleDatabases.includes(activeDatabase) && <option value={activeDatabase} disabled hidden>{activeDatabase}{availableDatabases.length ? " (filtre dışında)" : ""}</option>}{visibleDatabases.map((name) => <option key={name}>{name}</option>)}</select><ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2" /></label>
       <div className="mx-1 h-5 w-px bg-border" />
       <Button variant="default" className="shrink-0" disabled={queryRunning} onClick={() => void runActiveQuery()}>
         <Play className="h-3.5 w-3.5 fill-current" /> Çalıştır <kbd>F5</kbd>
@@ -97,7 +102,7 @@ export function Toolbar() {
       <Button className="shrink-0" onClick={() => showMessage("Doğrula")}>
         <Check className="h-3.5 w-3.5" /> Doğrula
       </Button>
-      <Button className="shrink-0" onClick={() => showMessage("Yürütme planı")}>
+      <Button className="shrink-0" disabled={queryRunning} onClick={() => void showExecutionPlan()}>
         <Workflow className="h-3.5 w-3.5" /> Yürütme planı
       </Button>
       <div className="flex-1" />
