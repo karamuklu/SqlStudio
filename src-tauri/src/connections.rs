@@ -722,6 +722,16 @@ pub struct GridEdit {
 
 const GRID_READ_ONLY: &str = "Bu sonuç güncellenemiyor. Bir tablodan, bütün birincil anahtar sütunlarını içeren tek bir SELECT çalıştırın.";
 
+fn grid_value_matches(server: &Value, original: &Value) -> bool {
+    match (server, original) {
+        (Value::Number(server), Value::Number(original)) if server.is_f64() => {
+            // JSON.stringify serializes whole floating-point values as integers.
+            server.as_f64() == original.as_f64()
+        }
+        _ => server == original,
+    }
+}
+
 fn grid_identifier(name: &str) -> String {
     format!("[{}]", name.replace(']', "]]"))
 }
@@ -840,7 +850,9 @@ pub async fn update_grid_row(
         let mut before = Query::new(format!("SELECT {projection} FROM {target} WITH (UPDLOCK, HOLDLOCK) WHERE {predicate}"));
         for (_, value) in &keys { before.bind(value.clone()); }
         let prior = before.query(&mut client).await.map_err(sql_error)?.into_first_result().await.map_err(sql_error)?;
-        if prior.len() != 1 || !prior[0].cells().map(|(_, value)| column_value(value)).eq(original.iter().cloned()) {
+        if prior.len() != 1 || !prior[0].cells().zip(&original)
+            .all(|((_, value), original)| grid_value_matches(&column_value(value), original))
+        {
             return Err("Satır değişmiş veya silinmiş. Sorguyu yeniden çalıştırın.".into());
         }
 
