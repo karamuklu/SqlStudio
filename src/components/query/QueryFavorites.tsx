@@ -57,7 +57,7 @@ export function QueryFavorites() {
   function open(favorite: Favorite) {
     const id = crypto.randomUUID();
     useStudioStore.setState((state) => ({
-      queryTabs: [...state.queryTabs, { id, title: favorite.name, content: favorite.sql, dirty: false }],
+      queryTabs: [...state.queryTabs, { id, title: favorite.name, content: favorite.sql, dirty: false, database: state.activeConnectionRequest ? state.activeDatabase : undefined, connectionId: state.activeConnectionRequest?.profile.id }],
       activeQueryTab: id,
     }));
   }

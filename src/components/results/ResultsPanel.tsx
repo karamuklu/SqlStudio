@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type ColumnDef, type ColumnFiltersState, type VisibilityState, flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
 import { ArrowDownToLine, Braces, ChevronDown, ChevronUp, ChevronsUpDown, Filter, LoaderCircle } from "lucide-react";
+import { ExecutionPlan } from "./ExecutionPlan";
 import { ColumnValueFilter } from "./ColumnValueFilter";
 import { matchesValueFilter, type ValueFilter } from "../../lib/result-value-filter";
 import { cn } from "../../lib/cn";
@@ -314,6 +315,6 @@ export function ResultsPanel() {
   const running = useStudioStore((state) => state.queryRunning);
   return <section className="flex min-h-0 min-w-0 flex-col border-t border-border bg-panel">
     <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav>{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="flex-1" /><button type="button" onClick={() => showMessage("CSV dışa aktarma")} className="export-button"><ArrowDownToLine /> CSV</button><button type="button" onClick={() => showMessage("Excel dışa aktarma")} className="export-button"><ArrowDownToLine /> Excel</button><button type="button" onClick={() => showMessage("JSON dışa aktarma")} className="export-button"><Braces /> JSON</button></div>
-    {activeTab === "results" ? <ResultGrids key={lastResult.version} result={result} /> : activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}</div> : <div className="flex flex-1 items-center justify-center text-xs text-muted">Yürütme planı henüz etkin değil.</div>}
+    {activeTab === "results" ? <ResultGrids key={lastResult.version} result={result} /> : activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}</div> : <ExecutionPlan />}
   </section>;
 }

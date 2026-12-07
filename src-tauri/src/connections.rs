@@ -679,6 +679,42 @@ pub async fn load_function_parameters(request: ConnectionRequest, database: Stri
 }
 
 #[tauri::command]
+pub async fn estimate_sql_plan(request: ConnectionRequest, database: String, sql: String) -> Result<Vec<String>, String> {
+    use sqlparser::{dialect::MsSqlDialect, tokenizer::{Token, Tokenizer}};
+
+    if sql.trim().is_empty() {
+        return Err("Planı alınacak SQL sorgusu boş.".to_string());
+    }
+    let tokens = Tokenizer::new(&MsSqlDialect {}, &sql)
+        .tokenize().map_err(|_| "Plan alınacak SQL doğrulanamadı.".to_string())?;
+    if tokens.iter().any(|token| matches!(token, Token::Word(word) if word.value.eq_ignore_ascii_case("SHOWPLAN_XML"))) {
+        return Err("Tahmini plan isteği SHOWPLAN_XML ayarını değiştiremez.".to_string());
+    }
+
+    let request = request_for_database(request, &database)?;
+    let mut client = open_client(&request).await?;
+    let timeout = Duration::from_secs(request.profile.query_timeout_seconds.max(1));
+    // This connection belongs only to the plan request and is dropped on success or failure.
+    let result = tokio::time::timeout(timeout, async {
+        client.simple_query("SET SHOWPLAN_XML ON").await?.into_results().await?;
+        client.simple_query(&sql).await?.into_results().await
+    }).await.map_err(|_| "Tahmini plan isteği zaman aşımına uğradı.".to_string())?
+        .map_err(|error| format!("Tahmini plan alınamadı ({database}): {}", error_chain(&error)))?;
+
+    let plans: Vec<_> = result.into_iter().flatten().filter_map(|row| {
+        match row.cells().next()?.1 {
+            ColumnData::String(Some(value)) if value.contains("<ShowPlanXML") => Some(value.to_string()),
+            ColumnData::Xml(Some(value)) => Some(value.to_string()),
+            _ => None,
+        }
+    }).collect();
+    if plans.is_empty() {
+        return Err("SQL Server bu sorgu için tahmini plan döndürmedi.".to_string());
+    }
+    Ok(plans)
+}
+
+#[tauri::command]
 pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql: String) -> Result<QueryExecutionResult, String> {
     execute_query_with_limits(request, database, sql, 100_000, None).await
 }
