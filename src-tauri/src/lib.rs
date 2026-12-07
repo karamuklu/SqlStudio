@@ -53,6 +53,7 @@ pub fn run() {
             connections::load_function_parameters,
             connections::load_completion_columns,
             connections::execute_sql_query,
+            connections::update_grid_row,
             connections::estimate_sql_plan,
             connections::discover_sql_instances,
             save_schema_dump,

@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.25] - 2026-12-07
+
+- Stage result grid edits with Enter and save the focused row with Ctrl+Enter.
+
 ## [0.2.24] - 2026-12-07
 
 - Keep the active database with each SQL tab.
