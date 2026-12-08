@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.28] - 2026-12-08
+
+- Handle the SQL formatting shortcut in the query editor and add a context menu action.
+- Keep local query snapshots and compare versions side by side.
+
 ## [0.2.27] - 2026-12-08
 
 - Decode SQL Server CP850 text in query results, including legacy sort ID 42.

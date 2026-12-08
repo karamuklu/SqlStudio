@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { saveQueryVersion, scheduleQueryVersion } from "../lib/query-history";
 import { connectionApi } from "../lib/connection-api";
 import { asAlterDefinition } from "../lib/sql-language";
 import type { ConnectionRequest, DatabaseObject, QueryExecutionResult } from "../types/connections";
@@ -140,12 +141,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   closeQueryTab: (id) => {
     const state = get();
     const index = state.queryTabs.findIndex((tab) => tab.id === id);
+    const closing = state.queryTabs.find((tab) => tab.id === id);
+    if (closing) saveQueryVersion(closing);
     const queryTabs = state.queryTabs.filter((tab) => tab.id !== id);
     const activeQueryTab = state.activeQueryTab === id ? (queryTabs[Math.min(index, queryTabs.length - 1)]?.id ?? "") : state.activeQueryTab;
     set({ queryTabs });
     if (state.activeQueryTab === id) get().setActiveQueryTab(activeQueryTab);
   },
-  updateQueryContent: (id, content) => set((state) => ({ queryTabs: state.queryTabs.map((tab) => tab.id === id ? { ...tab, content, dirty: content.length > 0, plan: content === tab.content ? tab.plan : undefined } : tab) })),
+  updateQueryContent: (id, content) => {
+    const previous = get().queryTabs.find((tab) => tab.id === id);
+    if (!previous || previous.content === content) return;
+    const next = { ...previous, content, dirty: content.length > 0, plan: undefined };
+    if (previous.content && !previous.dirty) saveQueryVersion(previous);
+    scheduleQueryVersion(next);
+    set((state) => ({ queryTabs: state.queryTabs.map((tab) => tab.id === id ? next : tab) }));
+  },
   setActiveResultTab: (activeResultTab) => set({ activeResultTab }),
   showPhaseOneMessage: (feature) => set({ statusMessage: `${feature} henüz etkin değil` }),
   openConnectionManager: () => set({ connectionManagerOpen: true }),
@@ -277,6 +287,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       set({ activeResultTab: "messages", queryResult: { ...emptyResult, message: "Editöre bir SQL sorgusu yazın." }, statusMessage: "Sorgu boş" });
       return;
     }
+    if (tab) saveQueryVersion(tab);
     set({ queryRunning: true, statusMessage: "Sorgu çalıştırılıyor…" });
     try {
       const queryResult = await connectionApi.execute(state.activeConnectionRequest, tab?.database ?? state.activeDatabase, sql);
