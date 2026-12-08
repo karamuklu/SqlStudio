@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.26] - 2026-12-08
+
+- Return Unicode object metadata for databases using legacy SQL Server collations.
+
 ## [0.2.25] - 2026-12-07
 
 - Stage result grid edits with Enter and save the focused row with Ctrl+Enter.
