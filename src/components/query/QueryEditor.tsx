@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlStatementAt } from "../../lib/sql-language";
+import { saveQueryVersion } from "../../lib/query-history";
 import { attachColumnPicker } from "./ColumnPicker";
 import { connectionApi } from "../../lib/connection-api";
 import { expandSqlSnippet, readSqlSnippets, validSnippetTrigger } from "../../lib/sql-snippets";
@@ -80,6 +82,7 @@ const configureMonaco: BeforeMount = (monaco) => {
 };
 
 export function QueryEditor() {
+  const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const theme = useStudioStore((state) => state.theme);
   const activeTabId = useStudioStore((state) => state.activeQueryTab);
   const activeTab = useStudioStore((state) => state.queryTabs.find((tab) => tab.id === state.activeQueryTab));
@@ -119,10 +122,11 @@ export function QueryEditor() {
     },
   );
   const handleMount: OnMount = (editor, monaco) => {
+    editorRef.current = editor;
     editor.addAction({
       id: "sqlstudio.format-sql",
       label: "SQL biçimlendir",
-      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyL],
+      contextMenuGroupId: "1_modification",
       async run() {
         const model = editor.getModel();
         const selection = editor.getSelection();
@@ -134,10 +138,20 @@ export function QueryEditor() {
         try {
           const { format } = await import("sql-formatter");
           const formatted = format(original, { language: "transactsql", tabWidth: 4, keywordCase: "upper" });
-          if (editor.getModel() !== model || model.getVersionId() !== version || original === formatted) return;
+          if (editor.getModel() !== model || model.getVersionId() !== version) return;
+          const state = useStudioStore.getState();
+          if (original === formatted) {
+            useStudioStore.setState({ statusMessage: /^\s*--/.test(original) && !/[\r\n]/.test(original)
+              ? "Metin tek satır yorum olarak görünüyor. SQL'i yorumdan ayıran satır sonunu ekleyin."
+              : "SQL zaten biçimlendirilmiş." });
+            return;
+          }
+          const tab = state.queryTabs.find((item) => item.id === state.activeQueryTab);
+          if (tab) saveQueryVersion({ ...tab, content: model.getValue() });
           editor.pushUndoStop();
           editor.executeEdits("sqlstudio.format-sql", [{ range, text: formatted }]);
           editor.pushUndoStop();
+          useStudioStore.setState({ statusMessage: "SQL biçimlendirildi." });
         } catch {
           useStudioStore.setState({ statusMessage: "SQL biçimlendirilemedi. Sorgunun yazımını kontrol edin." });
         }
@@ -241,7 +255,15 @@ export function QueryEditor() {
   };
 
   return (
-    <section className="min-h-0 bg-background">
+    <section className="min-h-0 bg-background" onKeyDownCapture={(event) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey || event.repeat
+        || event.nativeEvent.isComposing || event.code !== "KeyL") return;
+      const action = editorRef.current?.getAction("sqlstudio.format-sql");
+      if (!action) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void action.run();
+    }}>
       <Editor
         beforeMount={configureMonaco}
         onMount={handleMount}
