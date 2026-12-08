@@ -409,7 +409,7 @@ pub async fn load_database_objects(request: ConnectionRequest, database: String)
             r#"SELECT
                     CONVERT(nvarchar(128), s.name) AS schema_name,
                     CONVERT(nvarchar(128), o.name) AS object_name,
-                    CONVERT(varchar(16), CASE
+                    CONVERT(nvarchar(16), CASE
                         WHEN o.type = 'U' THEN 'table'
                         WHEN o.type = 'V' THEN 'view'
                         WHEN o.type = 'P' THEN 'procedure'
@@ -466,7 +466,7 @@ pub async fn load_object_children(
                SELECT
                       CONVERT(nvarchar(128), s.name) AS schema_name,
                       CONVERT(nvarchar(128), c.name) AS object_name,
-                      CONVERT(varchar(16), 'column') AS object_kind,
+                      CONVERT(nvarchar(16), 'column') AS object_kind,
                       CONVERT(nvarchar(128), o.name) AS parent_name,
                       CONVERT(nvarchar(256),
                           ty.name
@@ -575,7 +575,7 @@ pub async fn load_object_definition(
         r#"SELECT TOP (1)
                   CONVERT(nvarchar(128), s.name) AS schema_name,
                   CONVERT(nvarchar(128), o.name) AS object_name,
-                  CONVERT(varchar(16), CASE
+                  CONVERT(nvarchar(16), CASE
                       WHEN o.type = 'P' THEN 'procedure'
                       WHEN o.type = 'V' THEN 'view'
                       WHEN o.type = 'TR' THEN 'trigger'
