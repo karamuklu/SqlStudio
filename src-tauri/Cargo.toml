@@ -1,6 +1,6 @@
 [package]
 name = "sqlstudio"
-version = "0.2.25"
+version = "0.2.26"
 description = "Modern SQL Server desktop studio"
 authors = ["Mustafa Karamuklu"]
 edition = "2021"
