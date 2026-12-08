@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.27] - 2026-12-08
+
+- Decode SQL Server CP850 text in query results, including legacy sort ID 42.
+
 ## [0.2.26] - 2026-12-08
 
 - Return Unicode object metadata for databases using legacy SQL Server collations.

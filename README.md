@@ -82,3 +82,7 @@ esources\sqlstudio-mcp.mjs"
 Kurulum paketlerinde aynı betik uygulamanın `resources` klasörüne dahildir. Codex’te yeni bir oturum açın ve istek için bağlantı ile veritabanının SqlStudio’da görünen adlarını belirtin. `request_select` hedefi, sorguyu ve gerekçeyi gösterir. Her karar tek sorgu için geçerlidir.
 
 MCP tek bir SELECT veya WITH … SELECT kabul eder. Onay penceresi 75 saniye, çalışma süresi 20 saniye ve sonuç sınırı 200 satır / yaklaşık 64 KB’dır. Aktarım yalnızca aynı işletim sistemi hesabında yerel olarak gerçekleşir. Onaylanan sonuçlar isteği gönderen MCP istemcisine döner. SQL Server tarafında erişimi tanısal olarak gerekli nesnelere sınırlanmış salt okunur bir hesap kullanın.
+
+### SQL Server driver patch
+
+`npm ci` prepares the pinned, checksum-verified Tiberius package and applies `scripts/tiberius-cp850.patch`. For a standalone Rust build, first run `node scripts/prepare-driver.mjs` from the project root. Driver preparation uses `curl`, `tar`, and `git`.
