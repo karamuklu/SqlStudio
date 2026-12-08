@@ -1,7 +1,7 @@
 {
   "name": "sqlstudio",
   "private": true,
-  "version": "0.2.26",
+  "version": "0.2.27",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,8 @@
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "postinstall": "node scripts/prepare-driver.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

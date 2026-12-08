@@ -37,6 +37,8 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Test SQL Server CP850 decoding
+        run: cargo test --manifest-path src-tauri/vendor/tiberius-ng/Cargo.toml --lib sqlstudio_cp850_tests
       - name: Test MCP SQL validation
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib mcp::tests
       - name: Build unsigned CI installers

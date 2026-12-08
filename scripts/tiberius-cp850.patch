@@ -1,0 +1,119 @@
+diff --git a/src/tds/collation.rs b/src/tds/collation.rs
+--- a/src/tds/collation.rs
++++ b/src/tds/collation.rs
+@@ -40,6 +40,38 @@
+     /// The raw LCID/flags/version word of the collation.
+     pub fn info(&self) -> u32 {
+         self.info
++    }
++
++    /// Decode text from the server, including legacy OEM code pages.
++    pub(crate) fn decode_text(&self, bytes: &[u8]) -> crate::Result<String> {
++        if matches!(self.sort_id, 40..=45 | 49 | 55..=61) {
++            const CP850: [char; 128] = [
++                '\u{00c7}', '\u{00fc}', '\u{00e9}', '\u{00e2}', '\u{00e4}', '\u{00e0}', '\u{00e5}', '\u{00e7}',
++                '\u{00ea}', '\u{00eb}', '\u{00e8}', '\u{00ef}', '\u{00ee}', '\u{00ec}', '\u{00c4}', '\u{00c5}',
++                '\u{00c9}', '\u{00e6}', '\u{00c6}', '\u{00f4}', '\u{00f6}', '\u{00f2}', '\u{00fb}', '\u{00f9}',
++                '\u{00ff}', '\u{00d6}', '\u{00dc}', '\u{00f8}', '\u{00a3}', '\u{00d8}', '\u{00d7}', '\u{0192}',
++                '\u{00e1}', '\u{00ed}', '\u{00f3}', '\u{00fa}', '\u{00f1}', '\u{00d1}', '\u{00aa}', '\u{00ba}',
++                '\u{00bf}', '\u{00ae}', '\u{00ac}', '\u{00bd}', '\u{00bc}', '\u{00a1}', '\u{00ab}', '\u{00bb}',
++                '\u{2591}', '\u{2592}', '\u{2593}', '\u{2502}', '\u{2524}', '\u{00c1}', '\u{00c2}', '\u{00c0}',
++                '\u{00a9}', '\u{2563}', '\u{2551}', '\u{2557}', '\u{255d}', '\u{00a2}', '\u{00a5}', '\u{2510}',
++                '\u{2514}', '\u{2534}', '\u{252c}', '\u{251c}', '\u{2500}', '\u{253c}', '\u{00e3}', '\u{00c3}',
++                '\u{255a}', '\u{2554}', '\u{2569}', '\u{2566}', '\u{2560}', '\u{2550}', '\u{256c}', '\u{00a4}',
++                '\u{00f0}', '\u{00d0}', '\u{00ca}', '\u{00cb}', '\u{00c8}', '\u{0131}', '\u{00cd}', '\u{00ce}',
++                '\u{00cf}', '\u{2518}', '\u{250c}', '\u{2588}', '\u{2584}', '\u{00a6}', '\u{00cc}', '\u{2580}',
++                '\u{00d3}', '\u{00df}', '\u{00d4}', '\u{00d2}', '\u{00f5}', '\u{00d5}', '\u{00b5}', '\u{00fe}',
++                '\u{00de}', '\u{00da}', '\u{00db}', '\u{00d9}', '\u{00fd}', '\u{00dd}', '\u{00af}', '\u{00b4}',
++                '\u{00ad}', '\u{00b1}', '\u{2017}', '\u{00be}', '\u{00b6}', '\u{00a7}', '\u{00f7}', '\u{00b8}',
++                '\u{00b0}', '\u{00a8}', '\u{00b7}', '\u{00b9}', '\u{00b3}', '\u{00b2}', '\u{25a0}', '\u{00a0}',
++            ];
++            return Ok(bytes.iter().map(|&byte| match byte {
++                0..=127 => char::from(byte),
++                _ => CP850[usize::from(byte) - 128],
++            }).collect());
++        }
++        self.encoding()?
++            .decode_without_bom_handling_and_without_replacement(bytes)
++            .map(|text| text.into_owned())
++            .ok_or_else(|| Error::Encoding("invalid sequence".into()))
+     }
+ 
+     /// return an encoding for a given collation
+@@ -806,3 +837,14 @@
+         assert_ne!(a, Collation::new(0x0409, 1));
+     }
+ }
++
++#[cfg(test)]
++mod sqlstudio_cp850_tests {
++    use super::Collation;
++
++    #[test]
++    fn decodes_legacy_cp850_and_preserves_windows_1252() {
++        assert_eq!(Collation::new(0x0409, 42).decode_text(&[b'A', 0x82, 0x9b]).unwrap(), "Aéø");
++        assert_eq!(Collation::new(0x0409, 52).decode_text(&[0xe9]).unwrap(), "é");
++    }
++}
+diff --git a/src/tds/codec/column_data/string.rs b/src/tds/codec/column_data/string.rs
+--- a/src/tds/codec/column_data/string.rs
++++ b/src/tds/codec/column_data/string.rs
+@@ -19,12 +19,8 @@
+         // Codepages other than UTF
+         (Some(buf), BigChar) | (Some(buf), BigVarChar) => {
+             let collation = collation.as_ref().unwrap();
+-            let encoder = collation.encoding()?;
+ 
+-            let s = encoder
+-                .decode_without_bom_handling_and_without_replacement(buf.as_ref())
+-                .ok_or_else(|| Error::Encoding("invalid sequence".into()))?
+-                .to_string();
++            let s = collation.decode_text(buf.as_ref())?;
+ 
+             Ok(Some(s.into()))
+         }
+diff --git a/src/tds/codec/column_data/text.rs b/src/tds/codec/column_data/text.rs
+--- a/src/tds/codec/column_data/text.rs
++++ b/src/tds/codec/column_data/text.rs
+@@ -1,4 +1,4 @@
+-use crate::{error::Error, sql_read_bytes::SqlReadBytes, tds::Collation, ColumnData};
++use crate::{sql_read_bytes::SqlReadBytes, tds::Collation, ColumnData};
+ 
+ pub(crate) async fn decode<R>(
+     src: &mut R,
+@@ -23,7 +23,6 @@
+     let text = match collation {
+         // TEXT
+         Some(collation) => {
+-            let encoder = collation.encoding()?;
+             let text_len = src.read_u32_le().await? as usize;
+             let mut buf = Vec::with_capacity(text_len.min(super::MAX_PREALLOC));
+ 
+@@ -31,10 +30,7 @@
+                 buf.push(src.read_u8().await?);
+             }
+ 
+-            encoder
+-                .decode_without_bom_handling_and_without_replacement(buf.as_ref())
+-                .ok_or_else(|| Error::Encoding("invalid sequence".into()))?
+-                .to_string()
++            collation.decode_text(buf.as_ref())?
+         }
+         // NTEXT
+         None => {
+diff --git a/src/tds/codec/column_data/sql_variant.rs b/src/tds/codec/column_data/sql_variant.rs
+--- a/src/tds/codec/column_data/sql_variant.rs
++++ b/src/tds/codec/column_data/sql_variant.rs
+@@ -133,11 +133,7 @@
+             let _max_len = src.read_u16_le().await?;
+ 
+             let buf = read_bytes(src, data_len).await?;
+-            let encoder = collation.encoding()?;
+-            let s = encoder
+-                .decode_without_bom_handling_and_without_replacement(buf.as_ref())
+-                .ok_or_else(|| Error::Encoding("sql_variant: invalid sequence".into()))?
+-                .to_string();
++            let s = collation.decode_text(buf.as_ref())?;
+ 
+             ColumnData::String(Some(s.into()))
+         }
