@@ -25,7 +25,11 @@ if (!existsSync(stamp) || readFileSync(stamp, "utf8") !== revision) {
     if (actual !== expected) throw new Error("Unexpected tiberius-ng archive checksum");
     execFileSync("tar", ["-xf", archivePath, "-C", work]);
     const source = join(work, `tiberius-ng-${version}`);
-    execFileSync("git", ["apply", patch], { cwd: source, stdio: "inherit" });
+    execFileSync("git", ["-c", "core.autocrlf=false", "apply", "-"], {
+      cwd: source,
+      input: readFileSync(patch, "utf8").replaceAll("\r\n", "\n"),
+      stdio: ["pipe", "inherit", "inherit"],
+    });
     cpSync(source, vendor, { recursive: true, force: true });
     writeFileSync(stamp, revision);
   } finally {
