@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.32] - 2026-12-10
+
+- Close query tabs with the middle mouse button and configure minimap visibility.
+- Clear value filters when the last selected value is unchecked.
+- Resolve function signatures from the database named in a three-part identifier.
+
 ## [0.2.31] - 2026-12-10
 
 - Convert selected SQL editor lines to a text or raw-value IN list.

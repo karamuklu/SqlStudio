@@ -39,6 +39,12 @@ export function QueryTabs() {
       {tabs.map((tab) => (
         <div
           key={tab.id}
+          onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
+          onAuxClick={(event) => {
+            if (event.button !== 1) return;
+            event.preventDefault();
+            closeQueryTab(tab.id);
+          }}
           className={cn(
             "group flex h-8 shrink-0 items-center whitespace-nowrap rounded-t-md border border-transparent text-xs text-muted",
             activeTab === tab.id && "border-border border-b-background bg-background text-foreground",

@@ -9,6 +9,8 @@ export function StudioOptions() {
   const dialog = useRef<HTMLDialogElement>(null);
   const fontSize = useStudioStore((state) => state.gridFontSize);
   const setFontSize = useStudioStore((state) => state.setGridFontSize);
+  const minimapMode = useStudioStore((state) => state.minimapMode);
+  const setMinimapMode = useStudioStore((state) => state.setMinimapMode);
   const request = useStudioStore((state) => state.activeConnectionRequest);
   const database = useStudioStore((state) => state.activeDatabase);
   const [repository, setRepository] = useState("");
@@ -54,6 +56,18 @@ export function StudioOptions() {
         <input id="grid-font-size" type="range" min={9} max={24} value={fontSize} onChange={(event) => setFontSize(event.currentTarget.valueAsNumber)} />
         <output htmlFor="grid-font-size" className="text-sm">{fontSize} px</output>
       </div>
+      <label className="mt-3 flex items-center gap-3 text-sm">
+        Kod haritası
+        <select className="rounded border border-border bg-background px-2 py-1" value={minimapMode}
+          onChange={(event) => {
+            const mode = event.target.value;
+            if (mode === "auto" || mode === "always" || mode === "off") setMinimapMode(mode);
+          }}>
+          <option value="auto">Otomatik</option>
+          <option value="always">Her zaman göster</option>
+          <option value="off">Kapalı</option>
+        </select>
+      </label>
       <section className="mt-5 space-y-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold">Veritabanı şemasını dışa aktar</h3>
         <p className="text-xs text-muted">{request ? database + " · Tablolar, view’lar, prosedürler, fonksiyonlar ve trigger’lar. Tablo verisi içermez." : "Önce bir SQL Server bağlantısı seçin."}</p>

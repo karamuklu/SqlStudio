@@ -5,6 +5,13 @@ import { asAlterDefinition } from "../lib/sql-language";
 import type { ConnectionRequest, DatabaseObject, QueryExecutionResult } from "../types/connections";
 
 type Theme = "light" | "dark";
+type MinimapMode = "auto" | "always" | "off";
+
+const minimapKey = "sqlstudio:minimap-mode";
+function loadMinimapMode(): MinimapMode {
+  const mode = localStorage.getItem(minimapKey);
+  return mode === "always" || mode === "off" ? mode : "auto";
+}
 
 export interface QueryTab {
   id: string;
@@ -20,6 +27,8 @@ const emptyResult: QueryExecutionResult = { resultSets: [], succeeded: false, du
 
 interface StudioState {
   theme: Theme;
+  minimapMode: MinimapMode;
+  setMinimapMode: (mode: MinimapMode) => void;
   gridFontSize: number;
   setGridFontSize: (size: number) => void;
   explorerWidth: number;
@@ -114,6 +123,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   explorerLoadingObjects: [],
   queryRunning: false,
   queryResult: emptyResult,
+  minimapMode: loadMinimapMode(),
+  setMinimapMode: (minimapMode) => {
+    localStorage.setItem(minimapKey, minimapMode);
+    set({ minimapMode });
+  },
   gridFontSize: clamp(Number(localStorage.getItem("sqlstudio:grid-font-size")) || 11, 9, 24),
   setGridFontSize: (size) => {
     const gridFontSize = clamp(size, 9, 24);

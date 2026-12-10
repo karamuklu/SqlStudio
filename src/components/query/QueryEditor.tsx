@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
-import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlStatementAt } from "../../lib/sql-language";
+import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlParameterTarget, sqlStatementAt } from "../../lib/sql-language";
 import { toSqlInList } from "../../lib/sql-in-list";
 import { sqlDiagnostics } from "../../lib/sql-diagnostics";
 import { saveQueryVersion } from "../../lib/query-history";
@@ -45,9 +45,11 @@ const configureMonaco: BeforeMount = (monaco) => {
   });
   if (!sqlLanguageConfigured) {
     registerSqlCompletionProvider(monaco);
-    registerSqlParameterHints(monaco, async (identifier) => {
-      const { activeConnectionRequest: request, activeDatabase: database, databaseObjects } = useStudioStore.getState();
-      if (!request || !database) return [];
+    registerSqlParameterHints(monaco, async (name) => {
+      const { activeConnectionRequest: request, activeDatabase, databaseObjects } = useStudioStore.getState();
+      const target = sqlParameterTarget(activeDatabase, name);
+      if (!request || !target?.database) return [];
+      const { database, identifier } = target;
       if (!identifier.includes(".") && databaseObjects[database]
         && !databaseObjects[database].some((object) => object.kind === "function"
           && ("[" + object.name.replaceAll("]", "]]") + "]").toUpperCase() === identifier.toUpperCase())) return [];
@@ -127,13 +129,19 @@ export function QueryEditor() {
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
     const updateMinimap = () => {
-      const enabled = editor.getContentHeight() > editor.getLayoutInfo().height;
+      const { minimapMode } = useStudioStore.getState();
+      const enabled = minimapMode === "always"
+        || (minimapMode === "auto" && editor.getContentHeight() > editor.getLayoutInfo().height);
       if (editor.getOption(monaco.editor.EditorOption.minimap).enabled !== enabled) {
         editor.updateOptions({ minimap: { enabled } });
       }
     };
     editor.onDidContentSizeChange(updateMinimap);
     editor.onDidLayoutChange(updateMinimap);
+    const unsubscribeMinimap = useStudioStore.subscribe((state, previous) => {
+      if (state.minimapMode !== previous.minimapMode) updateMinimap();
+    });
+    editor.onDidDispose(unsubscribeMinimap);
     updateMinimap();
     let validationTimer: number | undefined;
     const validate = () => {

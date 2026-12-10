@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { SqlValue } from "../../types/connections";
 
-import { matchesValueFilter, type ValueFilter } from "../../lib/result-value-filter";
+import { matchesValueFilter, normalizeValueFilter, type ValueFilter } from "../../lib/result-value-filter";
 
 const allValues: ValueFilter = { mode: "exclude", values: new Set() };
 const collator = new Intl.Collator("tr", { numeric: true });
@@ -72,7 +72,7 @@ export function ColumnValueFilter({ anchor, label, rows, column, value, onApply,
   }
 
   const apply = () => {
-    onApply(draft.mode === "exclude" && !draft.values.size ? undefined : draft);
+    onApply(normalizeValueFilter(draft, values.map((item) => item.entry)));
     anchor.focus();
   };
   const pageCount = Math.ceil(matches.length / pageSize);
