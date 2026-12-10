@@ -104,7 +104,7 @@ export function sqlStatementAt(sql: string, offset: number) {
   }
   const boundaries = [0];
   let depth = 0;
-  const tokens = /--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:''|[^'])*(?:'|$)|\[(?:\]\]|[^\]])*\]|"(?:""|[^"])*"|^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?=\r?$)|\(|\)|;|\r?\n[ \t]*\r?\n[ \t]*(?=(?:SELECT|UPDATE|INSERT|DELETE|EXEC(?:UTE)?|MERGE|WITH)\b)/gim;
+  const tokens = /--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:''|[^'])*(?:'|$)|\[(?:\]\]|[^\]])*\]|"(?:""|[^"])*"|^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?=\r?$)|\(|\)|;|\r?\n[ \t]*\r?\n(?:[ \t\r\n]|--[^\r\n]*(?=\r?$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?=(?:SELECT|UPDATE|INSERT|DELETE|EXEC(?:UTE)?|MERGE|WITH)\b)/gim;
   for (const match of sql.matchAll(tokens)) {
     const token = match[0];
     if (token === "(") depth++;
@@ -112,11 +112,16 @@ export function sqlStatementAt(sql: string, offset: number) {
     else if (depth === 0 && token === ";") boundaries.push(match.index + 1);
     else if (depth === 0 && /^\s*GO\b/i.test(token)) boundaries.push(match.index, match.index + token.length);
     else if (depth === 0 && /^\r?\n/.test(token) && !/\b(?:UNION(?:\s+ALL)?|INTERSECT|EXCEPT|AS)\s*$/i.test(sql.slice(0, match.index))) {
-      boundaries.push(match.index);
+      boundaries.push(match.index, match.index + token.length);
     }
   }
-  const start = boundaries.filter((boundary) => boundary <= offset).at(-1) ?? 0;
-  const end = boundaries.find((boundary) => boundary > offset) ?? sql.length;
+  let start = boundaries.filter((boundary) => boundary <= offset).at(-1) ?? 0;
+  let end = boundaries.find((boundary) => boundary > offset) ?? sql.length;
+  const trivia = /^(?:\s|--[^\r\n]*|\/\*[\s\S]*?\*\/)*$/;
+  if (end < sql.length && trivia.test(sql.slice(start, end))) {
+    start = end;
+    end = boundaries.find((boundary) => boundary > start) ?? sql.length;
+  }
   const statement = sql.slice(start, end);
   return { start: start + statement.length - statement.trimStart().length, end: start + statement.trimEnd().length, sql: statement.trim() };
 }
