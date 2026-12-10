@@ -60,11 +60,35 @@ export function rankSqlCompletions<T>(items: readonly T[], query: string, getNam
 }
 
 export function declaredSqlVariables(sql: string) {
-  const batch = sql.split(/^[ \t]*GO(?:[ \t]+\d+)?[ \t]*$/im).at(-1) ?? "";
-  const code = batch.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]/g, " ");
+  const code = sql.replace(/--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:''|[^'])*(?:'|$)|"(?:""|[^"])*(?:"|$)/g,
+    (match) => match.replace(/[^\r\n]/g, " "));
+  const batch = code.split(/^[ \t]*GO(?:[ \t]+\d+)?[ \t]*$/im).at(-1) ?? "";
+  const variable = String.raw`@[\p{L}_][\p{L}\p{M}\p{N}_$#]*`;
   const names = new Map<string, string>();
-  for (const declaration of code.matchAll(/\bDECLARE\s+(@[\p{L}_][\p{L}\p{M}\p{N}_$#]*)/giu)) {
-    names.set(declaration[1].toUpperCase(), declaration[1]);
+  const add = (name: string) => names.set(name.toUpperCase(), name);
+  const header = batch.match(new RegExp(String.raw`^\s*(?:CREATE(?:\s+OR\s+ALTER)?|ALTER)\s+(FUNCTION|PROC(?:EDURE)?)\s+` + identifier, "iu"));
+  if (header) {
+    const tail = batch.slice(header[0].length);
+    const boundary = /^FUNCTION$/i.test(header[1]) ? /\bRETURNS\b/i : /\bAS\b(?!\s+(?:\[|[a-z]+\s*[,=]))/i;
+    const parameters = tail.split(boundary, 1)[0];
+    for (const item of parameters.matchAll(new RegExp(String.raw`(?:^|[(,])\s*(` + variable + String.raw`)\s+(?:AS\s+)?(?=\[|[\p{L}_])`, "giu"))) add(item[1]);
+    const returned = tail.match(new RegExp(String.raw`\bRETURNS\s+(` + variable + String.raw`)\s+TABLE\b`, "iu"));
+    if (returned) add(returned[1]);
+  }
+  for (const declaration of batch.matchAll(/\bDECLARE\s+([^;]*?)(?=;|$|\b(?:DECLARE|SELECT|SET|BEGIN|IF|RETURN|INSERT|UPDATE|DELETE|EXEC)\b)/giu)) {
+    const tokens = /\[(?:\]\]|[^\]])*\]|[(),]|@[\p{L}_][\p{L}\p{M}\p{N}_$#]*|[^\s(),]+/gu;
+    let depth = 0;
+    let expecting = true;
+    for (const item of declaration[1].matchAll(tokens)) {
+      const token = item[0];
+      if (token === "(") depth++;
+      else if (token === ")") depth--;
+      else if (token === "," && depth === 0) expecting = true;
+      else if (expecting) {
+        if (token.startsWith("@")) add(token);
+        expecting = false;
+      }
+    }
   }
   return [...names.values()];
 }
@@ -165,9 +189,10 @@ export function definitionTargetAtOffset(sql: string, offset: number): string | 
 
 export function sqlFunctionCalls(sql: string) {
   const tokens = new RegExp(String.raw`--[^\r\n]*|/\*[\s\S]*?(?:\*/|$)|N?'(?:''|[^'])*(?:'|$)|` + identifier + String.raw`|[^\s]`, "giu");
-  const calls: { name: string; arguments: number[] }[] = [];
-  const stack: { name: string; arguments: number[]; awaitingArgument: boolean }[] = [];
+  const calls: { name: string; arguments: number[]; start: number; end: number; separators: number[] }[] = [];
+  const stack: (typeof calls[number] & { awaitingArgument: boolean })[] = [];
   let previous = "";
+  let previousOffset = 0;
   for (const match of sql.matchAll(tokens)) {
     const token = match[0];
     if (token.startsWith("--") || token.startsWith("/*")) continue;
@@ -180,16 +205,19 @@ export function sqlFunctionCalls(sql: string) {
       const name = new RegExp("^" + identifier + "$", "u").test(previous)
         ? identifierParts(previous).map((part) => "[" + part.replaceAll("]", "]]") + "]").join(".")
         : "";
-      stack.push({ name, arguments: [], awaitingArgument: true });
+      const declaration = /\b(?:CREATE(?:\s+OR\s+ALTER)?|ALTER)\s+FUNCTION\s*$/i.test(sql.slice(0, previousOffset));
+      stack.push({ name: declaration ? "" : name, arguments: [], separators: [], start: match.index + 1, end: sql.length, awaitingArgument: true });
     } else if (token === ")") {
       const call = stack.pop();
-      if (call?.name && call.arguments.length) calls.push(call);
+      if (call?.name) calls.push({ ...call, end: match.index });
     } else if (token === "," && frame) {
+      frame.separators.push(match.index);
       frame.awaitingArgument = true;
     }
     previous = token;
+    previousOffset = match.index;
   }
-  return calls;
+  return [...calls, ...stack.filter((call) => call.name)];
 }
 
 export function registerSqlParameterHints(
@@ -197,6 +225,26 @@ export function registerSqlParameterHints(
   resolveParameters: (identifier: string) => Promise<string[]>,
   onContextChange: NonNullable<Parameters<Monaco["languages"]["registerInlayHintsProvider"]>[1]["onDidChangeInlayHints"]>,
 ) {
+  monaco.languages.registerSignatureHelpProvider("sql", {
+    signatureHelpTriggerCharacters: ["(", ","],
+    signatureHelpRetriggerCharacters: [","],
+    async provideSignatureHelp(model, position, token) {
+      const offset = model.getOffsetAt(position);
+      const call = sqlFunctionCalls(model.getValue()).filter((item) => item.start <= offset && offset <= item.end)
+        .sort((a, b) => b.start - a.start)[0];
+      if (!call) return null;
+      const parameters = await resolveParameters(call.name);
+      if (!parameters.length || token.isCancellationRequested) return null;
+      const activeParameter = Math.min(parameters.length - 1, call.separators.filter((point) => point < offset).length);
+      return {
+        value: { activeSignature: 0, activeParameter, signatures: [{
+          label: identifierParts(call.name).join(".") + "(" + parameters.join(", ") + ")",
+          parameters: parameters.map((label) => ({ label })),
+        }] },
+        dispose() {},
+      };
+    },
+  });
   return monaco.languages.registerInlayHintsProvider("sql", {
     onDidChangeInlayHints: onContextChange,
     async provideInlayHints(model, range, token) {
@@ -211,6 +259,7 @@ export function registerSqlParameterHints(
           return parameters?.[index] && range.containsPosition(position) ? [{
             position,
             label: parameters[index] + ":",
+            tooltip: parameters[index] + "\n\nTüm parametreler: " + parameters.join(", "),
             kind: monaco.languages.InlayHintKind.Parameter,
             paddingRight: true,
           }] : [];

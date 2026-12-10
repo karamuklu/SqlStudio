@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlStatementAt } from "../../lib/sql-language";
+import { sqlDiagnostics } from "../../lib/sql-diagnostics";
 import { saveQueryVersion } from "../../lib/query-history";
 import { attachColumnPicker } from "./ColumnPicker";
 import { connectionApi } from "../../lib/connection-api";
@@ -46,10 +47,9 @@ const configureMonaco: BeforeMount = (monaco) => {
     registerSqlParameterHints(monaco, async (identifier) => {
       const { activeConnectionRequest: request, activeDatabase: database, databaseObjects } = useStudioStore.getState();
       if (!request || !database) return [];
-      const key = identifier.toUpperCase();
-      const bracket = (name: string) => "[" + name.replaceAll("]", "]]") + "]";
-      if (!databaseObjects[database]?.some((object) => object.kind === "function"
-        && [bracket(object.name), bracket(object.schema) + "." + bracket(object.name)].some((name) => name.toUpperCase() === key))) return [];
+      if (!identifier.includes(".") && databaseObjects[database]
+        && !databaseObjects[database].some((object) => object.kind === "function"
+          && ("[" + object.name.replaceAll("]", "]]") + "]").toUpperCase() === identifier.toUpperCase())) return [];
       let cached = parameterCache.get(request);
       if (!cached) {
         cached = new Map();
@@ -63,6 +63,8 @@ const configureMonaco: BeforeMount = (monaco) => {
           entries.delete(cacheKey);
           return [];
         });
+        const oldest = entries.keys().next().value;
+        if (entries.size >= 128 && oldest !== undefined) entries.delete(oldest);
         entries.set(cacheKey, pending);
       }
       return pending;
@@ -123,6 +125,24 @@ export function QueryEditor() {
   );
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
+    let validationTimer: number | undefined;
+    const validate = () => {
+      window.clearTimeout(validationTimer);
+      validationTimer = window.setTimeout(() => {
+        const model = editor.getModel();
+        if (!model) return;
+        monaco.editor.setModelMarkers(model, "sqlstudio-syntax", sqlDiagnostics(model.getValue()).map((issue) => {
+          const start = model.getPositionAt(issue.offset);
+          const end = model.getPositionAt(issue.offset + issue.length);
+          return { message: issue.message, severity: monaco.MarkerSeverity.Error,
+            startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column };
+        }));
+      }, 350);
+    };
+    editor.onDidChangeModelContent(validate);
+    editor.onDidChangeModel(validate);
+    editor.onDidDispose(() => window.clearTimeout(validationTimer));
+    validate();
     editor.addAction({
       id: "sqlstudio.format-sql",
       label: "SQL biçimlendir",

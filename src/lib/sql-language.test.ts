@@ -97,3 +97,22 @@ describe("definitionTargetAtOffset", () => {
     expect(definitionTargetAtOffset(sql, sql.length)).toBe("dbo.Orders");
   });
 });
+
+
+it("suggests routine parameters, the return table and comma-separated local declarations", () => {
+  const script = `ALTER FUNCTION [dbo].[Rehber](@DEPO_KODU INT, @FILTRE varchar(50))
+    RETURNS @RETTABLE TABLE (a int)
+    AS BEGIN
+      DECLARE @adet decimal(18, 2) = 1.0, @stok int;
+      IF @DEPO_KODU > 0 SELECT @
+    END`;
+  expect(declaredSqlVariables(script)).toEqual(["@DEPO_KODU", "@FILTRE", "@RETTABLE", "@adet", "@stok"]);
+  expect(sqlFunctionCalls(script).some((call) => call.name === "[dbo].[Rehber]")).toBe(false);
+});
+
+it("tracks the fifth parameter in an unfinished function call", () => {
+  const text = "SELECT dbo.Rehber(1, COALESCE(2, 3), '', 'a,b', ";
+  const call = sqlFunctionCalls(text).find((item) => item.name === "[dbo].[Rehber]");
+  expect(call?.separators).toHaveLength(4);
+  expect(call?.end).toBe(text.length);
+});
