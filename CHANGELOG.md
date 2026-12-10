@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.29] - 2026-12-10
+
+- Complete routine variables, show full function signatures, and mark unmatched SQL delimiters.
+- Search all result rows and scroll or reorder grid columns.
+
 ## [0.2.28] - 2026-12-08
 
 - Handle the SQL formatting shortcut in the query editor and add a context menu action.

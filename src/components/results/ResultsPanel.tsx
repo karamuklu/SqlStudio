@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { type ColumnDef, type ColumnFiltersState, type VisibilityState, flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
-import { ArrowDownToLine, Braces, ChevronDown, ChevronUp, ChevronsUpDown, Filter, LoaderCircle } from "lucide-react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type ColumnDef, type ColumnFiltersState, type ColumnOrderState, type VisibilityState, flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
+import { ArrowDownToLine, Braces, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, ChevronsUpDown, Filter, GripVertical, LoaderCircle } from "lucide-react";
 import { ExecutionPlan } from "./ExecutionPlan";
 import { ColumnValueFilter } from "./ColumnValueFilter";
 import { matchesValueFilter, type ValueFilter } from "../../lib/result-value-filter";
@@ -12,7 +12,7 @@ import type { QueryExecutionResult, QueryResultSet, SqlValue } from "../../types
 const numberFormat = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 12 });
 const pageSize = 250;
 
-function ResultTable({ result, source }: { result: QueryResultSet; source: ReturnType<typeof getGridSource> }) {
+function ResultTable({ result, source, search }: { result: QueryResultSet; source: ReturnType<typeof getGridSource>; search: string }) {
   const fontSize = useStudioStore((state) => state.gridFontSize);
   const [rows, setRows] = useState(result.rows);
   const [page, setPage] = useState(0);
@@ -97,6 +97,8 @@ function ResultTable({ result, source }: { result: QueryResultSet; source: Retur
   }
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const [columnOrder, setColumnOrder] = useState<ColumnOrderState>([]);
+  const draggedColumn = useRef<string>();
   const columns = useMemo<ColumnDef<SqlValue[]>[]>(() => result.columns.map((name, index) => ({
     id: `column-${index}`,
     accessorFn: (row) => row[index],
@@ -104,7 +106,15 @@ function ResultTable({ result, source }: { result: QueryResultSet; source: Retur
     size: 180,
     filterFn: (row, columnId, value: ValueFilter) => matchesValueFilter(value, row.getValue(columnId)),
   })), [result.columns]);
-  const table = useReactTable({ data: rows, columns, state: { columnFilters, columnVisibility }, onColumnVisibilityChange: setColumnVisibility, onColumnFiltersChange: setColumnFilters, getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getSortedRowModel: getSortedRowModel() });
+  const searchTerm = search.trim().toLowerCase();
+  useEffect(() => setPage(0), [searchTerm]);
+  const table = useReactTable({
+    data: rows, columns, state: { columnFilters, columnVisibility, columnOrder, globalFilter: searchTerm },
+    getColumnCanGlobalFilter: (column) => column.id === "column-0",
+    globalFilterFn: (row, _column, term: string) => row.original.some((value) => String(value ?? "NULL").toLowerCase().includes(term)),
+    onColumnVisibilityChange: setColumnVisibility, onColumnFiltersChange: setColumnFilters,
+    getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getSortedRowModel: getSortedRowModel(),
+  });
 
   const displayedRows = table.getRowModel().rows;
   const pageCount = Math.max(1, Math.ceil(displayedRows.length / pageSize));
@@ -127,6 +137,16 @@ function ResultTable({ result, source }: { result: QueryResultSet; source: Retur
   }
 
   const visibleColumns = table.getVisibleLeafColumns();
+  function moveColumn(from: string, to: string) {
+    if (from === to) return;
+    const order = columnOrder.length ? [...columnOrder] : columns.map((_, index) => "column-" + index);
+    const source = order.indexOf(from);
+    const target = order.indexOf(to);
+    if (source < 0 || target < 0) return;
+    order.splice(source, 1);
+    order.splice(target, 0, from);
+    setColumnOrder(order);
+  }
   const selectAll = () => { setSelection({ kind: "all" }); setSelected(undefined); };
   const selectCell = (row: number, column: number) => {
     setSelection({ kind: "cell", row, column });
@@ -222,7 +242,7 @@ function ResultTable({ result, source }: { result: QueryResultSet; source: Retur
         </div>
       </div>
     </details>
-    <div ref={gridRef} className="min-h-0 min-w-0 flex-1 overflow-auto" tabIndex={0} role="region" aria-label="Sorgu sonuç tablosu"
+    <div ref={gridRef} className="min-h-0 w-full min-w-0 flex-1 overflow-x-scroll overflow-y-auto" tabIndex={0} role="region" aria-label="Sorgu sonuç tablosu"
       onKeyDown={(event) => {
         if (event.target instanceof HTMLInputElement || !(event.ctrlKey || event.metaKey)) return;
         const key = event.key.toLowerCase();
@@ -254,8 +274,27 @@ function ResultTable({ result, source }: { result: QueryResultSet; source: Retur
             const column = header.column;
             const label = String(column.columnDef.header);
             const sorted = column.getIsSorted();
-            return <th key={header.id} style={{ width: header.getSize() }} className="relative border-b border-r border-border px-2 py-1 text-left font-sans font-semibold">
+            return <th key={header.id}
+              onDragOver={(event) => { if (draggedColumn.current) event.preventDefault(); }}
+              onDrop={(event) => {
+                if (!draggedColumn.current) return;
+                event.preventDefault();
+                moveColumn(draggedColumn.current, column.id);
+                draggedColumn.current = undefined;
+              }}
+              style={{ width: header.getSize() }} className="relative border-b border-r border-border px-2 py-1 text-left font-sans font-semibold">
               <div className="flex items-center gap-1">
+                <button type="button" draggable title="Sütunu sürükle veya Alt+Sol / Alt+Sağ ile taşı"
+                  aria-label={label + " sütununu taşı"} className="cursor-grab rounded text-muted hover:text-accent"
+                  onDragStart={(event) => { draggedColumn.current = column.id; event.dataTransfer.setData("text/plain", column.id); event.dataTransfer.effectAllowed = "move"; }}
+                  onDragEnd={() => { draggedColumn.current = undefined; }}
+                  onKeyDown={(event) => {
+                    if (!event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+                    event.preventDefault();
+                    const index = visibleColumns.findIndex((item) => item.id === column.id);
+                    const target = visibleColumns[index + (event.key === "ArrowLeft" ? -1 : 1)];
+                    if (target) moveColumn(column.id, target.id);
+                  }}><GripVertical className="h-3 w-3" /></button>
                 <button type="button" className="min-w-0 flex-1 truncate text-left" title={label} onClick={() => {
                   setSelection(undefined);
                   setSelected(Number(column.id.slice("column-".length)));
@@ -342,6 +381,13 @@ function ResultTable({ result, source }: { result: QueryResultSet; source: Retur
         <span>{label}</span><span className="text-muted">{shortcut}</span>
       </button>)}
     </div>}
+    <div className="flex shrink-0 items-center justify-end gap-1 border-t border-border px-2 py-0.5">
+      {searchTerm && <span className="mr-auto text-xs text-muted" role="status">{numberFormat.format(displayedRows.length)} eşleşen satır</span>}
+      <button type="button" className="rounded p-1 hover:bg-accent/10" aria-label="Sonuçları sola kaydır" title="Sola kaydır"
+        onClick={() => gridRef.current?.scrollBy({ left: -gridRef.current.clientWidth * 0.75, behavior: "smooth" })}><ChevronLeft className="h-4 w-4" /></button>
+      <button type="button" className="rounded p-1 hover:bg-accent/10" aria-label="Sonuçları sağa kaydır" title="Sağa kaydır"
+        onClick={() => gridRef.current?.scrollBy({ left: gridRef.current.clientWidth * 0.75, behavior: "smooth" })}><ChevronRight className="h-4 w-4" /></button>
+    </div>
     {pageCount > 1 && <nav aria-label="Sonuç sayfaları" className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-1 text-xs">
       <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="text-accent disabled:opacity-40">Önceki</button>
       <span>{currentPage + 1}/{pageCount} · {numberFormat.format(displayedRows.length)} satır</span>
@@ -359,7 +405,7 @@ function ResultTable({ result, source }: { result: QueryResultSet; source: Retur
   </div>;
 }
 
-function ResultGrids({ result }: { result: QueryExecutionResult }) {
+function ResultGrids({ result, search }: { result: QueryExecutionResult; search: string }) {
   const [active, setActive] = useState(0);
   const [visited, setVisited] = useState([0]);
   return <>
@@ -373,7 +419,7 @@ function ResultGrids({ result }: { result: QueryExecutionResult }) {
     </nav>}
     {!result.resultSets.length && <div className="flex flex-1 items-center justify-center text-xs text-muted">Sonuç döndüren bir sorgu çalıştırın.</div>}
     {visited.map((index) => result.resultSets[index] && <div key={index} className={cn("min-h-0 min-w-0 flex-1 flex-col", active === index ? "flex" : "hidden")}>
-      <ResultTable result={result.resultSets[index]} source={getGridSource(result)} />
+      <ResultTable result={result.resultSets[index]} source={getGridSource(result)} search={search} />
     </div>)}
   </>;
 }
@@ -386,10 +432,12 @@ export function ResultsPanel() {
   const [lastResult, setLastResult] = useState({ result, version: 0 });
   if (lastResult.result !== result) setLastResult({ result, version: lastResult.version + 1 });
   const running = useStudioStore((state) => state.queryRunning);
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   return <section className="flex min-h-0 min-w-0 flex-col border-t border-border bg-panel">
-    <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav>{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="flex-1" /><button type="button" onClick={() => showMessage("CSV dışa aktarma")} className="export-button"><ArrowDownToLine /> CSV</button><button type="button" onClick={() => showMessage("Excel dışa aktarma")} className="export-button"><ArrowDownToLine /> Excel</button><button type="button" onClick={() => showMessage("JSON dışa aktarma")} className="export-button"><Braces /> JSON</button></div>
-    <div hidden={activeTab !== "results"} className={cn("min-h-0 flex-1 flex-col", activeTab === "results" && "flex")}>
-      <ResultGrids key={lastResult.version} result={result} />
+    <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav>{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="min-w-0 flex-1" />{activeTab === "results" && result.resultSets.length > 0 && <input type="search" aria-label="Sonuçlarda ara" placeholder="Sonuçlarda ara…" value={search} onChange={(event) => setSearch(event.target.value)} className="mr-2 w-40 min-w-0 shrink rounded border border-border bg-background px-2 py-1 text-xs" />}<button type="button" onClick={() => showMessage("CSV dışa aktarma")} className="export-button"><ArrowDownToLine /> CSV</button><button type="button" onClick={() => showMessage("Excel dışa aktarma")} className="export-button"><ArrowDownToLine /> Excel</button><button type="button" onClick={() => showMessage("JSON dışa aktarma")} className="export-button"><Braces /> JSON</button></div>
+    <div hidden={activeTab !== "results"} className={cn("min-h-0 min-w-0 flex-1 flex-col", activeTab === "results" && "flex")}>
+      <ResultGrids key={lastResult.version} result={result} search={deferredSearch} />
     </div>
     {activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}</div> : activeTab === "plan" ? <ExecutionPlan /> : null}
   </section>;
