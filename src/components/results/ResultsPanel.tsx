@@ -100,7 +100,12 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnOrder, setColumnOrder] = useState<ColumnOrderState>([]);
-  const draggedColumn = useRef<string>();
+  const columnDrag = useRef<{ id: string; startX: number }>();
+  const [dropTarget, setDropTarget] = useState<string>();
+  function columnAt(x: number, y: number) {
+    const header = document.elementFromPoint(x, y)?.closest<HTMLElement>("th[data-result-column]");
+    return header && gridRef.current?.contains(header) ? header.dataset.resultColumn : undefined;
+  }
   const columns = useMemo<ColumnDef<SqlValue[]>[]>(() => result.columns.map((name, index) => ({
     id: `column-${index}`,
     accessorFn: (row) => row[index],
@@ -283,19 +288,39 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
             const label = String(column.columnDef.header);
             const sorted = column.getIsSorted();
             return <th key={header.id}
-              onDragOver={(event) => { if (draggedColumn.current) event.preventDefault(); }}
-              onDrop={(event) => {
-                if (!draggedColumn.current) return;
-                event.preventDefault();
-                moveColumn(draggedColumn.current, column.id);
-                draggedColumn.current = undefined;
-              }}
-              style={{ width: header.getSize() }} className="relative border-b border-r border-border px-2 py-1 text-left font-sans font-semibold">
+              data-result-column={column.id}
+              style={{ width: header.getSize() }}
+              className={cn("relative border-b border-r border-border px-2 py-1 text-left font-sans font-semibold", dropTarget === column.id && "bg-accent/20")}>
               <div className="flex items-center gap-1">
-                <button type="button" draggable title="Sütunu sürükle veya Alt+Sol / Alt+Sağ ile taşı"
-                  aria-label={label + " sütununu taşı"} className="cursor-grab rounded text-muted hover:text-accent"
-                  onDragStart={(event) => { draggedColumn.current = column.id; event.dataTransfer.setData("text/plain", column.id); event.dataTransfer.effectAllowed = "move"; }}
-                  onDragEnd={() => { draggedColumn.current = undefined; }}
+                <button type="button" title="Sütunu sürükle veya Alt+Sol / Alt+Sağ ile taşı"
+                  aria-label={label + " sütununu taşı"} className="touch-none select-none cursor-grab rounded p-1 text-muted hover:text-accent active:cursor-grabbing"
+                  onPointerDown={(event) => {
+                    if (!event.isPrimary || event.button !== 0) return;
+                    columnDrag.current = { id: column.id, startX: event.clientX };
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  }}
+                  onPointerMove={(event) => {
+                    const drag = columnDrag.current;
+                    if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId) || Math.abs(event.clientX - drag.startX) < 4) return;
+                    const grid = gridRef.current;
+                    if (grid) {
+                      const bounds = grid.getBoundingClientRect();
+                      if (event.clientX > bounds.right - 32) grid.scrollLeft += 24;
+                      else if (event.clientX < bounds.left + 32) grid.scrollLeft -= 24;
+                    }
+                    const target = columnAt(event.clientX, event.clientY);
+                    setDropTarget(target === drag.id ? undefined : target);
+                  }}
+                  onPointerUp={(event) => {
+                    const drag = columnDrag.current;
+                    if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                    const target = columnAt(event.clientX, event.clientY);
+                    if (target && Math.abs(event.clientX - drag.startX) >= 4) moveColumn(drag.id, target);
+                  }}
+                  onLostPointerCapture={() => {
+                    columnDrag.current = undefined;
+                    setDropTarget(undefined);
+                  }}
                   onKeyDown={(event) => {
                     if (!event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
                     event.preventDefault();

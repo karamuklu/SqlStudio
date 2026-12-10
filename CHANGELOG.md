@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.33] - 2026-12-10
+
+- Fix result grid column dragging in the desktop webview.
+- Display pasted non-breaking spaces without Unicode highlight boxes.
+
 ## [0.2.32] - 2026-12-10
 
 - Close query tabs with the middle mouse button and configure minimap visibility.

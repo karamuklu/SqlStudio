@@ -346,6 +346,10 @@ export function QueryEditor() {
           folding: true,
           wordWrap: "off",
           renderLineHighlight: "none",
+          unicodeHighlight: {
+            allowedCharacters: { "\u00a0": true },
+            allowedLocales: { tr: true },
+          },
           overviewRulerBorder: false,
           quickSuggestions: { other: true, comments: false, strings: false },
           suggestOnTriggerCharacters: true,
