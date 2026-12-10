@@ -17,10 +17,11 @@ import { Button } from "../ui/button";
 import { useStudioStore } from "../../store/studio-store";
 
 import { McpApproval } from "./McpApproval";
+import { SchemaComparison } from "./SchemaComparison";
 import { StudioOptions } from "./StudioOptions";
 
 export function Toolbar() {
-  const [version, setVersion] = useState("0.2.30");
+  const [version, setVersion] = useState("0.2.31");
   const [updateLabel, setUpdateLabel] = useState("Güncellemeleri denetle");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const theme = useStudioStore((state) => state.theme);
@@ -110,6 +111,7 @@ export function Toolbar() {
         <CloudDownload className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-pulse" : ""}`} /> {updateLabel} <span className="text-[10px] text-muted">v{version}</span>
       </Button>
       <McpApproval />
+      <SchemaComparison />
       <StudioOptions />
       <Button className="shrink-0" onClick={toggleTheme} aria-label="Temayı değiştir">
         {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />} Tema

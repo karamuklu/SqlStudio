@@ -1,5 +1,8 @@
-import { Plus, X } from "lucide-react";
+import { useRef } from "react";
+import { FolderOpen, Plus, Save, X } from "lucide-react";
 import { useStudioStore } from "../../store/studio-store";
+import { readSqlFile } from "../../lib/sql-file";
+import { downloadText } from "../../lib/download-text";
 import { cn } from "../../lib/cn";
 import { QueryFavorites } from "./QueryFavorites";
 import { QueryHistory } from "./QueryHistory";
@@ -11,6 +14,24 @@ export function QueryTabs() {
   const setActiveTab = useStudioStore((state) => state.setActiveQueryTab);
   const addQueryTab = useStudioStore((state) => state.addQueryTab);
   const closeQueryTab = useStudioStore((state) => state.closeQueryTab);
+
+  const input = useRef<HTMLInputElement>(null);
+  const query = tabs.find((tab) => tab.id === activeTab);
+
+  async function openFile(file: File) {
+    try {
+      const content = await readSqlFile(file);
+      const state = useStudioStore.getState();
+      state.addQueryTab();
+      const id = useStudioStore.getState().activeQueryTab;
+      useStudioStore.setState((current) => ({
+        queryTabs: current.queryTabs.map((tab) => tab.id === id ? { ...tab, title: file.name, content, dirty: false } : tab),
+        statusMessage: "SQL dosyası açıldı.",
+      }));
+    } catch (error) {
+      useStudioStore.setState({ statusMessage: error instanceof Error ? error.message : String(error) });
+    }
+  }
 
   return (
     <div className="flex h-9 min-w-0 items-end border-b border-border bg-panel pl-2">
@@ -32,6 +53,18 @@ export function QueryTabs() {
         <Plus className="h-3.5 w-3.5" />
       </button>
       </div>
+      <input ref={input} type="file" accept=".sql,text/plain" hidden onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (file) void openFile(file);
+      }} />
+      <button type="button" title="SQL dosyası aç" aria-label="SQL dosyası aç" className="h-8 shrink-0 px-2 hover:bg-elevated"
+        onClick={() => input.current?.click()}><FolderOpen className="h-3.5 w-3.5" /></button>
+      <button type="button" title="Sorgunun SQL kopyasını indir" aria-label="Sorgunun SQL kopyasını indir"
+        className="h-8 shrink-0 px-2 hover:bg-elevated disabled:opacity-40" disabled={!query?.content}
+        onClick={() => {
+          if (query) downloadText(/\.sql$/i.test(query.title) ? query.title : query.title + ".sql", [query.content], "text/plain;charset=utf-8");
+        }}><Save className="h-3.5 w-3.5" /></button>
       <QueryHistory />
       <QuerySnippets />
       <QueryFavorites />

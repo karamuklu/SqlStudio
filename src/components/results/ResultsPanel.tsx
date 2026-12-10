@@ -5,6 +5,8 @@ import { ExecutionPlan } from "./ExecutionPlan";
 import { ColumnValueFilter } from "./ColumnValueFilter";
 import { matchesValueFilter, type ValueFilter } from "../../lib/result-value-filter";
 import { connectionApi, getGridSource } from "../../lib/connection-api";
+import { downloadText } from "../../lib/download-text";
+import { resultExport, type ResultExportFormat } from "../../lib/result-export";
 import { cn } from "../../lib/cn";
 import { useStudioStore } from "../../store/studio-store";
 import type { QueryExecutionResult, QueryResultSet, SqlValue } from "../../types/connections";
@@ -182,16 +184,17 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
       setFeedback("Pano erişimi sağlanamadı.");
     }
   };
-  const save = () => {
+  const save = (format: ResultExportFormat) => {
     const headers = visibleColumns.map((column) => String(column.columnDef.header));
-    const cells = displayedRows.map((row) => visibleColumns.map((column) => String(row.getValue(column.id) ?? "")));
-    const csv = [headers, ...cells].map((row) => row.map((value) => '"' + value.replaceAll('"', '""') + '"').join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "sqlstudio-sonuclar.csv";
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (!headers.length) {
+      setFeedback("Dışa aktarmak için en az bir sütun gösterin.");
+      return;
+    }
+    const values = (function* () {
+      for (const row of displayedRows) yield visibleColumns.map((column) => row.getValue<SqlValue>(column.id));
+    })();
+    const { parts, contentType, extension } = resultExport(format, headers, values);
+    downloadText("sqlstudio-sonuclar." + extension, parts, contentType);
   };
   const print = () => {
     const { headers, cells } = selectionData();
@@ -225,12 +228,13 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
     ["Kopyala", () => void copy(false), "Ctrl+C"],
     ["Başlıklarla kopyala", () => void copy(true), "Ctrl+Shift+C"],
     ["Tümünü seç", selectAll, "Ctrl+A"],
-    ["Sonuçları CSV olarak kaydet", save, ""],
+    ["Sonuçları CSV olarak kaydet", () => save("csv"), ""],
     ["Yazdır / Sayfa ayarı", print, ""],
   ] as const;
   if (!result.columns.length) return <div className="flex flex-1 items-center justify-center text-xs text-muted">Sonuç döndüren bir sorgu çalıştırın.</div>;
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-    <details className="shrink-0 border-b border-border px-2 py-1 text-xs">
+    <div className="flex shrink-0 items-start gap-1 border-b border-border">
+    <details className="min-w-0 flex-1 px-2 py-1 text-xs">
       <summary className="cursor-pointer">Sütunları göster / gizle</summary>
       <div className="max-h-24 overflow-auto py-1">
         <button type="button" onClick={() => table.toggleAllColumnsVisible(true)} className="mb-1 text-accent">Tümünü göster</button>
@@ -242,6 +246,10 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
         </div>
       </div>
     </details>
+    <button type="button" onClick={() => save("csv")} className="export-button"><ArrowDownToLine /> CSV</button>
+    <button type="button" onClick={() => save("excel")} className="export-button" title="Excel XML olarak indir"><ArrowDownToLine /> Excel</button>
+    <button type="button" onClick={() => save("json")} className="export-button"><Braces /> JSON</button>
+    </div>
     <div ref={gridRef} className="min-h-0 w-full min-w-0 flex-1 overflow-x-scroll overflow-y-auto" tabIndex={0} role="region" aria-label="Sorgu sonuç tablosu"
       onKeyDown={(event) => {
         if (event.target instanceof HTMLInputElement || !(event.ctrlKey || event.metaKey)) return;
@@ -427,7 +435,6 @@ function ResultGrids({ result, search }: { result: QueryExecutionResult; search:
 export function ResultsPanel() {
   const activeTab = useStudioStore((state) => state.activeResultTab);
   const setActiveTab = useStudioStore((state) => state.setActiveResultTab);
-  const showMessage = useStudioStore((state) => state.showPhaseOneMessage);
   const result = useStudioStore((state) => state.queryResult);
   const [lastResult, setLastResult] = useState({ result, version: 0 });
   if (lastResult.result !== result) setLastResult({ result, version: lastResult.version + 1 });
@@ -435,7 +442,7 @@ export function ResultsPanel() {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   return <section className="flex min-h-0 min-w-0 flex-col border-t border-border bg-panel">
-    <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav>{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="min-w-0 flex-1" />{activeTab === "results" && result.resultSets.length > 0 && <input type="search" aria-label="Sonuçlarda ara" placeholder="Sonuçlarda ara…" value={search} onChange={(event) => setSearch(event.target.value)} className="mr-2 w-40 min-w-0 shrink rounded border border-border bg-background px-2 py-1 text-xs" />}<button type="button" onClick={() => showMessage("CSV dışa aktarma")} className="export-button"><ArrowDownToLine /> CSV</button><button type="button" onClick={() => showMessage("Excel dışa aktarma")} className="export-button"><ArrowDownToLine /> Excel</button><button type="button" onClick={() => showMessage("JSON dışa aktarma")} className="export-button"><Braces /> JSON</button></div>
+    <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav>{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="min-w-0 flex-1" />{activeTab === "results" && result.resultSets.length > 0 && <input type="search" aria-label="Sonuçlarda ara" placeholder="Sonuçlarda ara…" value={search} onChange={(event) => setSearch(event.target.value)} className="mr-2 w-40 min-w-0 shrink rounded border border-border bg-background px-2 py-1 text-xs" />}</div>
     <div hidden={activeTab !== "results"} className={cn("min-h-0 min-w-0 flex-1 flex-col", activeTab === "results" && "flex")}>
       <ResultGrids key={lastResult.version} result={result} search={deferredSearch} />
     </div>

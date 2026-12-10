@@ -4,6 +4,13 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.31] - 2026-12-10
+
+- Convert selected SQL editor lines to a text or raw-value IN list.
+- Open local SQL files and download copies of queries.
+- Compare exported SQL schemas side by side, and show the minimap only when the editor scrolls vertically.
+- Export filtered, visible result grid data to CSV, JSON and Excel XML.
+
 ## [0.2.30] - 2026-12-10
 
 - Run only the current statement when comments separate queries.
