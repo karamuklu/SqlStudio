@@ -116,3 +116,17 @@ it("tracks the fifth parameter in an unfinished function call", () => {
   expect(call?.separators).toHaveLength(4);
   expect(call?.end).toBe(text.length);
 });
+
+
+it("runs only the last query when comments appear between statements", () => {
+  const first = "SELECT * FROM dbo.Serials WHERE SerialNo = '202600810'";
+  const last = "SELECT T.ItemCode FROM dbo.Items T\r\nJOIN dbo.Orders O ON O.Id = T.Id\r\nWHERE T.Id = 9751";
+  const sql = first + "\r\n\r\n-- SELECT the earlier result\r\n\r\n/* note */\r\n-- final query\r\n" + last + "\r\n";
+  expect(sqlStatementAt(sql, sql.length)).toEqual({ start: sql.indexOf(last), end: sql.indexOf(last) + last.length, sql: last });
+  expect(sqlStatementAt(sql, first.length - 1).sql).toBe(first);
+});
+
+it("keeps UNION branches together across commented blank lines", () => {
+  const sql = "SELECT 1\nUNION ALL\n\n-- second branch\nSELECT 2";
+  expect(sqlStatementAt(sql, sql.length).sql).toBe(sql);
+});

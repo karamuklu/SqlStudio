@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.30] - 2026-12-10
+
+- Run only the current statement when comments separate queries.
+
 ## [0.2.29] - 2026-12-10
 
 - Complete routine variables, show full function signatures, and mark unmatched SQL delimiters.
