@@ -36,6 +36,14 @@ const identifier = aliasIdentifier + String.raw`(?:\s*\.\s*` + aliasIdentifier +
 const unquoteIdentifier = (value: string) => value.startsWith("[") ? value.slice(1, -1).replaceAll("]]", "]") : value;
 const identifierParts = (value: string) => (value.match(new RegExp(aliasIdentifier, "gu")) ?? []).map(unquoteIdentifier);
 
+export function sqlParameterTarget(database: string, name: string) {
+  if (!new RegExp("^" + identifier + "$", "u").test(name)) return;
+  const parts = identifierParts(name);
+  if (parts.length > 3) return;
+  const target = parts.length === 3 ? parts[0] : database;
+  return { database: target, identifier: parts.slice(-2).map((part) => "[" + part.replaceAll("]", "]]") + "]").join(".") };
+}
+
 export function formatSqlIdentifier(value: string) {
   return /^[A-Za-z_#][A-Za-z0-9_$#]*$/.test(value) && !reservedAliases.has(value.toUpperCase())
     ? value
