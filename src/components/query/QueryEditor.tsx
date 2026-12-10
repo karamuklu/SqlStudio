@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlStatementAt } from "../../lib/sql-language";
+import { toSqlInList } from "../../lib/sql-in-list";
 import { sqlDiagnostics } from "../../lib/sql-diagnostics";
 import { saveQueryVersion } from "../../lib/query-history";
 import { attachColumnPicker } from "./ColumnPicker";
@@ -125,6 +126,15 @@ export function QueryEditor() {
   );
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
+    const updateMinimap = () => {
+      const enabled = editor.getContentHeight() > editor.getLayoutInfo().height;
+      if (editor.getOption(monaco.editor.EditorOption.minimap).enabled !== enabled) {
+        editor.updateOptions({ minimap: { enabled } });
+      }
+    };
+    editor.onDidContentSizeChange(updateMinimap);
+    editor.onDidLayoutChange(updateMinimap);
+    updateMinimap();
     let validationTimer: number | undefined;
     const validate = () => {
       window.clearTimeout(validationTimer);
@@ -177,6 +187,29 @@ export function QueryEditor() {
         }
       },
     });
+    for (const [mode, label] of [["text", "Seçimi metin IN listesine dönüştür"], ["value", "Seçimi ham IN listesine dönüştür"]] as const) {
+      editor.addAction({
+        id: "sqlstudio.in-list." + mode,
+        label,
+        contextMenuGroupId: "1_modification",
+        run() {
+          const model = editor.getModel();
+          const range = editor.getSelection();
+          if (!model || !range || editor.getOption(monaco.editor.EditorOption.readOnly)) return;
+          try {
+            const original = model.getValueInRange(range);
+            const text = toSqlInList(original, mode);
+            if (text === original) return;
+            editor.pushUndoStop();
+            editor.executeEdits("sqlstudio.in-list", [{ range, text }]);
+            editor.pushUndoStop();
+            useStudioStore.setState({ statusMessage: "IN listesi oluşturuldu." });
+          } catch (error) {
+            useStudioStore.setState({ statusMessage: error instanceof Error ? error.message : String(error) });
+          }
+        },
+      });
+    }
     attachColumnPicker(editor, monaco);
     editor.onKeyDown((event) => {
       if (event.keyCode !== monaco.KeyCode.Enter || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.browserEvent.isComposing) return;
@@ -298,7 +331,7 @@ export function QueryEditor() {
           fontFamily: "Cascadia Code, Consolas, monospace",
           fontSize: 13,
           lineHeight: 20,
-          minimap: { enabled: true, scale: 1, showSlider: "mouseover" },
+          minimap: { scale: 1, showSlider: "mouseover" },
           padding: { top: 10 },
           scrollBeyondLastLine: false,
           smoothScrolling: true,
