@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
-import { automaticTableAlias, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlParameterTarget, sqlStatementAt } from "../../lib/sql-language";
+import { automaticTableAlias, canAppendNoLock, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlParameterTarget, sqlStatementAt, tableAliasSuffix } from "../../lib/sql-language";
 import { toSqlInList } from "../../lib/sql-in-list";
 import { sqlDiagnostics } from "../../lib/sql-diagnostics";
 import { saveQueryVersion } from "../../lib/query-history";
@@ -44,7 +44,7 @@ const configureMonaco: BeforeMount = (monaco) => {
     colors: { "editor.background": "#F8FAFC", "minimap.background": "#F8FAFC" },
   });
   if (!sqlLanguageConfigured) {
-    registerSqlCompletionProvider(monaco);
+    registerSqlCompletionProvider(monaco, () => useStudioStore.getState().autoNolock);
     registerSqlParameterHints(monaco, async (name) => {
       const { activeConnectionRequest: request, activeDatabase, databaseObjects } = useStudioStore.getState();
       const target = sqlParameterTarget(activeDatabase, name);
@@ -261,13 +261,15 @@ export function QueryEditor() {
       const sqlBeforeCursor = model.getValue().slice(0, model.getOffsetAt(position));
       const alias = automaticTableAlias(sqlBeforeCursor);
       if (!alias) return;
+      const afterCursor = model.getValue().slice(model.getOffsetAt(position));
+      const suffix = tableAliasSuffix(alias, useStudioStore.getState().autoNolock && canAppendNoLock(sqlBeforeCursor, afterCursor));
       applyingAlias = true;
       editor.executeEdits("automatic-table-alias", [{
         range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column),
-        text: `${alias} `,
+        text: suffix,
         forceMoveMarkers: true,
       }]);
-      editor.setPosition({ lineNumber: position.lineNumber, column: position.column + alias.length + 1 });
+      editor.setPosition({ lineNumber: position.lineNumber, column: position.column + suffix.length });
       editor.trigger("automatic-table-alias", "hideSuggestWidget", null);
       applyingAlias = false;
     });

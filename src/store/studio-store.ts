@@ -7,6 +7,7 @@ import type { ConnectionRequest, DatabaseObject, QueryExecutionResult } from "..
 type Theme = "light" | "dark";
 type MinimapMode = "auto" | "always" | "off";
 
+const autoNolockKey = "sqlstudio:auto-nolock";
 const minimapKey = "sqlstudio:minimap-mode";
 function loadMinimapMode(): MinimapMode {
   const mode = localStorage.getItem(minimapKey);
@@ -27,6 +28,8 @@ const emptyResult: QueryExecutionResult = { resultSets: [], succeeded: false, du
 
 interface StudioState {
   theme: Theme;
+  autoNolock: boolean;
+  setAutoNolock: (enabled: boolean) => void;
   minimapMode: MinimapMode;
   setMinimapMode: (mode: MinimapMode) => void;
   gridFontSize: number;
@@ -64,7 +67,7 @@ interface StudioState {
   showPhaseOneMessage: (feature: string) => void;
   openConnectionManager: () => void;
   closeConnectionManager: () => void;
-  activateConnection: (request: ConnectionRequest, databases: string[]) => Promise<void>;
+  activateConnection: (request: ConnectionRequest, databases: string[], openQuery?: boolean) => Promise<void>;
   setActiveDatabase: (database: string) => Promise<void>;
   loadDatabaseObjects: (database: string, force?: boolean) => Promise<void>;
   loadObjectChildren: (database: string, schema: string, objectName: string, force?: boolean) => Promise<DatabaseObject[]>;
@@ -123,6 +126,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   explorerLoadingObjects: [],
   queryRunning: false,
   queryResult: emptyResult,
+  autoNolock: localStorage.getItem(autoNolockKey) !== "false",
+  setAutoNolock: (autoNolock) => {
+    localStorage.setItem(autoNolockKey, String(autoNolock));
+    set({ autoNolock });
+  },
   minimapMode: loadMinimapMode(),
   setMinimapMode: (minimapMode) => {
     localStorage.setItem(minimapKey, minimapMode);
@@ -174,14 +182,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   showPhaseOneMessage: (feature) => set({ statusMessage: `${feature} henüz etkin değil` }),
   openConnectionManager: () => set({ connectionManagerOpen: true }),
   closeConnectionManager: () => set({ connectionManagerOpen: false }),
-  activateConnection: async (request, databases) => {
+  activateConnection: async (request, databases, openQuery = false) => {
     const visibleDatabaseSelection = readDatabaseSelection(request.profile.id);
     const tab = get().queryTabs.find((item) => item.id === get().activeQueryTab);
-    const database = (tab?.connectionId === request.profile.id && tab.database && (!databases.length || databases.includes(tab.database)) ? tab.database : undefined)
+    const database = (!openQuery && tab?.connectionId === request.profile.id && tab.database && (!databases.length || databases.includes(tab.database)) ? tab.database : undefined)
       || request.profile.database || databases[0] || "master";
     set({ activeConnectionName: request.profile.name, activeConnectionEnvironment: request.profile.environment, activeConnectionRequest: request, activeDatabase: database, availableDatabases: databases.length ? databases : [database], databaseObjects: {}, objectChildren: {}, explorerErrors: {}, explorerLoadingDatabases: [], explorerLoadingObjects: [], statusMessage: `${request.profile.name} bağlantısı seçildi` });
     set({ visibleDatabaseSelection });
-    if (!tab?.connectionId || tab.connectionId === request.profile.id) await get().setActiveDatabase(database);
+    if (openQuery) {
+      get().addQueryTab();
+      await get().loadDatabaseObjects(database);
+    } else if (!tab?.connectionId || tab.connectionId === request.profile.id) await get().setActiveDatabase(database);
     else await get().loadDatabaseObjects(database);
   },
   setActiveDatabase: async (activeDatabase) => {
