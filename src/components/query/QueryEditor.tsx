@@ -347,7 +347,7 @@ export function QueryEditor() {
           wordWrap: "off",
           renderLineHighlight: "none",
           unicodeHighlight: {
-            allowedCharacters: { "\u00a0": true },
+            invisibleCharacters: false,
             allowedLocales: { tr: true },
           },
           overviewRulerBorder: false,
