@@ -138,6 +138,11 @@ export function asAlterDefinition(definition: string) {
   return definition.replace(/^(\s*(?:(?:--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)\s*)*)CREATE(?:\s+OR\s+ALTER)?(?=\s+(?:PROC(?:EDURE)?|FUNCTION)\b)/i, "$1ALTER");
 }
 
+export function canAppendNoLock(sqlBefore: string, sqlAfter: string) {
+  return new RegExp(String.raw`\b(?:FROM|JOIN)\s+${identifier}\s*$`, "iu").test(sqlBefore)
+    && !/^\s*(?:WITH\s*\(|\()/i.test(sqlAfter);
+}
+
 export function automaticTableAlias(lineBeforeCursor: string): string | null {
   lineBeforeCursor = sqlStatementAt(lineBeforeCursor, lineBeforeCursor.length).sql + (/\s$/.test(lineBeforeCursor) ? " " : "");
   const match = lineBeforeCursor.match(new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(${identifier})\s+$`, "iu"));
@@ -291,7 +296,11 @@ export async function resolveCompletionColumns(sql: string, alias: string, objec
   return { object, columns };
 }
 
-export function registerSqlCompletionProvider(monaco: Monaco) {
+export function tableAliasSuffix(alias: string, autoNolock: boolean) {
+  return formatSqlIdentifier(alias) + (autoNolock ? " WITH (NOLOCK) " : " ");
+}
+
+export function registerSqlCompletionProvider(monaco: Monaco, autoNolock: () => boolean) {
   return monaco.languages.registerCompletionItemProvider("sql", {
     triggerCharacters: [".", " ", "@"],
     async provideCompletionItems(model, position) {
@@ -374,7 +383,7 @@ export function registerSqlCompletionProvider(monaco: Monaco) {
         filterText: typedObject || undefined,
         sortText: objectContext ? String(index).padStart(8, "0") : undefined,
         kind: object.kind === "procedure" || object.kind === "function" ? monaco.languages.CompletionItemKind.Function : monaco.languages.CompletionItemKind.Struct,
-        insertText: alias ? qualified + " " + formatSqlIdentifier(alias) + " " : qualified,
+        insertText: alias ? qualified + " " + tableAliasSuffix(alias, autoNolock() && canAppendNoLock(textBeforeCursor.slice(0, textBeforeCursor.length - typedObject.length) + qualified, model.getValue().slice(model.getOffsetAt(position))) && (object.kind === "table" || object.kind === "view")) : qualified,
         detail: object.kind,
         range: objectRange,
         };
