@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.34] - 2026-12-13
+
+- Hide boxes around invisible characters in SQL query indentation.
+
 ## [0.2.33] - 2026-12-10
 
 - Fix result grid column dragging in the desktop webview.
