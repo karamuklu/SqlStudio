@@ -9,6 +9,8 @@ export function StudioOptions() {
   const dialog = useRef<HTMLDialogElement>(null);
   const fontSize = useStudioStore((state) => state.gridFontSize);
   const setFontSize = useStudioStore((state) => state.setGridFontSize);
+  const autoNolock = useStudioStore((state) => state.autoNolock);
+  const setAutoNolock = useStudioStore((state) => state.setAutoNolock);
   const minimapMode = useStudioStore((state) => state.minimapMode);
   const setMinimapMode = useStudioStore((state) => state.setMinimapMode);
   const request = useStudioStore((state) => state.activeConnectionRequest);
@@ -67,6 +69,10 @@ export function StudioOptions() {
           <option value="always">Her zaman göster</option>
           <option value="off">Kapalı</option>
         </select>
+      </label>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={autoNolock} onChange={(event) => setAutoNolock(event.currentTarget.checked)} />
+        Otomatik tablo alias’larına WITH (NOLOCK) ekle
       </label>
       <section className="mt-5 space-y-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold">Veritabanı şemasını dışa aktar</h3>
