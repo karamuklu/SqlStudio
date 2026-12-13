@@ -144,7 +144,7 @@ export function ConnectionManagerDialog() {
     let available = databases[selected.id] ?? [];
     try {
       if (!available.length) available = await connectionApi.databases(request());
-      await activateConnection(request(), available);
+      await activateConnection(request(), available, true);
     } catch (error) {
       reportError(error);
       setBusyAction(null);
