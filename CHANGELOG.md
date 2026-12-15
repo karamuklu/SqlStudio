@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.39] - 2026-12-15
+
+- Let the results panel divider move up to the available editor space.
+
 ## [0.2.38] - 2026-12-15
 
 - Suggest same-name JOIN column pairs and complete GROUP BY when selecting a projected field.
