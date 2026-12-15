@@ -296,6 +296,45 @@ export async function resolveCompletionColumns(sql: string, alias: string, objec
   return { object, columns };
 }
 
+export function groupByInsertion(sql: string, start: number, end: number, field: string) {
+  if (!/^\s*SELECT\b/i.test(sql)) return undefined;
+  const tokens = /--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]|"(?:""|[^"])*"|[(),;]|\b(?:SELECT|FROM|GROUP\s+BY|HAVING|ORDER\s+BY|OFFSET|OPTION|FOR|UNION|INTERSECT|EXCEPT)\b/gi;
+  const topLevel = [];
+  let depth = 0;
+  for (const token of sql.matchAll(tokens)) {
+    if (token[0] === "(") depth++;
+    else if (token[0] === ")") depth--;
+    else if (!depth) topLevel.push(token);
+  }
+  const from = topLevel.find((token) => /^FROM$/i.test(token[0]));
+  const group = topLevel.find((token) => /^GROUP/i.test(token[0]));
+  if (!from || !group || end > from.index || topLevel.some((token) => /^(UNION|EXCEPT|INTERSECT)/i.test(token[0]))) return undefined;
+  const startOfField = topLevel.filter((token) => token.index < start && /^(SELECT|,)$/i.test(token[0])).at(-1);
+  const endOfField = topLevel.find((token) => token.index >= end && /^(FROM|,)$/i.test(token[0]));
+  if (!startOfField || !endOfField || !/^\s*(?:DISTINCT\s+)?$/i.test(sql.slice(startOfField.index + startOfField[0].length, start))
+    || !/^\s*(?:AS\s+\w+\s*)?$/i.test(sql.slice(end, endOfField.index))) return undefined;
+
+  const groupStart = group.index + group[0].length;
+  const boundary = topLevel.find((token) => token.index >= groupStart && /^(HAVING|ORDER|OFFSET|OPTION|FOR|;)/i.test(token[0]));
+  const groupKeys = sql.slice(groupStart, boundary?.index).trimEnd();
+  const plainKeys = new RegExp("^\\s*" + identifier + "(?:\\s*,\\s*" + identifier + ")*$", "iu");
+  if (!plainKeys.test(groupKeys)) return undefined;
+  const normalize = (value: string) => identifierParts(value.trim()).join(".").toUpperCase();
+  const fieldParts = identifierParts(field);
+  const groupIdentifiers = groupKeys.match(new RegExp(identifier, "giu")) ?? [];
+  const alreadyGrouped = groupIdentifiers.some((key) =>
+    normalize(key) === normalize(field) || (identifierParts(key).length === 1 && normalize(key) === fieldParts.at(-1)?.toUpperCase()));
+  return alreadyGrouped ? undefined : groupStart + groupKeys.length;
+}
+
+export function matchingJoinColumns(left: string[], right: string[]) {
+  const rightNames = new Map(right.map((column) => [column.toUpperCase(), column]));
+  return left.flatMap((column) => {
+    const match = rightNames.get(column.toUpperCase());
+    return match === undefined ? [] : [{ left: column, right: match }];
+  });
+}
+
 export function tableAliasSuffix(alias: string, autoNolock: boolean) {
   return formatSqlIdentifier(alias) + (autoNolock ? " WITH (NOLOCK) " : " ");
 }
@@ -343,19 +382,70 @@ export function registerSqlCompletionProvider(monaco: Monaco, autoNolock: () => 
       }
       const objectContext = textBeforeCursor.match(/\b(EXEC(?:UTE)?|FROM|JOIN|UPDATE|INTO)[ \t]+((?:[\p{L}\p{M}\p{N}_.$#]|\[(?:[^\]\n]|\]\])*\]|\[[^\]\n]*)*)$/iu);
       const aliasAccess = objectContext ? null : textBeforeCursor.match(new RegExp("(" + aliasIdentifier + ")" + String.raw`\s*\.\s*([\p{L}\p{M}\p{N}_$#]*)$`, "u"));
+      const offset = model.getOffsetAt(position);
+      const statement = sqlStatementAt(model.getValue(), offset);
+      const absoluteRange = (start: number, end: number) => {
+        const from = model.getPositionAt(start);
+        const to = model.getPositionAt(end);
+        return new monaco.Range(from.lineNumber, from.column, to.lineNumber, to.column);
+      };
+      const groupingEdits = (start: number, end: number, field: string) => {
+        const insertion = groupByInsertion(statement.sql, start - statement.start, end - statement.start, field);
+        if (insertion === undefined) return undefined;
+        const target = insertion + statement.start;
+        return [{ range: absoluteRange(target, target), text: ", " + field }];
+      };
+      const joinPrefix = textBeforeCursor.match(/\bON[ \t]+([\w$#]*)$/i);
+      const sqlBeforeOn = joinPrefix ? textBeforeCursor.slice(statement.start, -joinPrefix[0].length) : "";
+      if (joinPrefix && /\bJOIN\b/i.test(sqlBeforeOn) && !/^\s*[.=]/.test(model.getValue().slice(offset))) {
+        const references = [...extractTableReferences(sqlBeforeOn, false).keys()];
+        if (references.length >= 2) {
+          const right = references[references.length - 1];
+          const { columns: rightColumns } = await resolveCompletionColumns(sqlBeforeOn, right, objects);
+          const pairs = (await Promise.all(references.slice(0, -1).map(async (left) => {
+            const { columns } = await resolveCompletionColumns(sqlBeforeOn, left, objects);
+            return matchingJoinColumns(columns, rightColumns).map((match) => ({ left, match }));
+          }))).flat();
+          const prefix = joinPrefix[1];
+          const suggestions = pairs.filter(({ left }) => !prefix || left.startsWith(prefix.toUpperCase()) || right.startsWith(prefix.toUpperCase()))
+            .slice(0, 30).map(({ left, match }, index) => {
+              const condition = `${formatSqlIdentifier(left)}.${formatSqlIdentifier(match.left)} = ${formatSqlIdentifier(right)}.${formatSqlIdentifier(match.right)}`;
+              return {
+                label: condition,
+                insertText: condition,
+                filterText: prefix || condition,
+                sortText: String(index).padStart(8, "0"),
+                detail: "Matching column names",
+                kind: monaco.languages.CompletionItemKind.Field,
+                range: absoluteRange(offset - prefix.length, offset),
+              };
+            });
+          if (suggestions.length) return { suggestions };
+        }
+      }
       if (aliasAccess) {
-        const sql = sqlStatementAt(model.getValue(), model.getOffsetAt(position)).sql;
-        const { object, columns } = await resolveCompletionColumns(sql, aliasAccess[1], objects);
+        const typedAlias = unquoteIdentifier(aliasAccess[1]).toUpperCase();
+        const references = extractTableReferences(statement.sql);
+        const candidates = [...references.keys()].filter((alias) => alias.startsWith(typedAlias));
+        const alias = !references.has(typedAlias) && candidates.length === 1 ? candidates[0] : aliasAccess[1];
+        const { object, columns } = await resolveCompletionColumns(statement.sql, alias, objects);
+        const corrected = alias !== aliasAccess[1];
+        const fieldStart = offset - aliasAccess[0].length;
         return {
-            suggestions: rankSqlCompletions(columns, aliasAccess[2], (column) => column).map((column, index) => ({
-            label: column,
-              filterText: aliasAccess[2] || column,
+          suggestions: rankSqlCompletions(columns, aliasAccess[2], (column) => column).map((column, index) => {
+            const quoted = formatSqlIdentifier(column);
+            const qualified = formatSqlIdentifier(unquoteIdentifier(alias)) + "." + quoted;
+            return {
+              label: column,
+              filterText: corrected ? aliasAccess[0] : aliasAccess[2] || column,
               sortText: String(index).padStart(8, "0"),
-            kind: monaco.languages.CompletionItemKind.Field,
-            insertText: formatSqlIdentifier(column),
-            detail: object ? `${object.schema}.${object.name} column` : "Column",
-            range,
-          })),
+              kind: monaco.languages.CompletionItemKind.Field,
+              insertText: corrected ? qualified : quoted,
+              detail: object ? `${object.schema}.${object.name} column` : "Column",
+              range: corrected ? absoluteRange(fieldStart, offset) : range,
+              additionalTextEdits: groupingEdits(fieldStart, offset, qualified),
+            };
+          }),
         };
       }
 
@@ -404,6 +494,7 @@ export function registerSqlCompletionProvider(monaco: Monaco, autoNolock: () => 
         return {
           label: qualified,
           insertText: qualified,
+          additionalTextEdits: groupingEdits(offset - word.word.length, offset, qualified),
           filterText: word.word,
           sortText: "0" + String(index).padStart(8, "0"),
           kind: monaco.languages.CompletionItemKind.Field,
