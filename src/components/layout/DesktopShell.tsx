@@ -63,7 +63,7 @@ export function DesktopShell() {
       <div className="grid min-h-0" style={{ gridTemplateColumns: explorerOpen ? `${explorerWidth}px 4px minmax(0, 1fr)` : "0 0 minmax(0, 1fr)" }}>
         <div id="database-explorer" className={explorerOpen ? "flex min-h-0 min-w-0 flex-col [&>aside]:flex-1" : "hidden"}><ObjectExplorer /></div>
         <div role="separator" aria-orientation="vertical" aria-label="Nesne gezgini genişliği" className={explorerOpen ? "resize-handle resize-handle-x" : "invisible"} onPointerDown={startHorizontalResize} />
-        <main className="grid min-h-0 min-w-0 grid-cols-1 grid-rows-[36px_minmax(0,1fr)]">
+        <main className="col-start-3 row-start-1 grid min-h-0 min-w-0 grid-cols-1 grid-rows-[36px_minmax(0,1fr)]">
           <QueryTabs />
           <div className="grid min-h-0 min-w-0 grid-cols-1" style={{ gridTemplateRows: `minmax(180px, 1fr) 5px min(${resultsHeight}px, calc(100% - 185px))` }}>
             <QueryEditor />
