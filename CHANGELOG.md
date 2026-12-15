@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.38] - 2026-12-15
+
+- Suggest same-name JOIN column pairs and complete GROUP BY when selecting a projected field.
+
 ## [0.2.37] - 2026-12-15
 
 - Show SQL column types in results and soften grid separators.
