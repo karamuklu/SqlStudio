@@ -12,7 +12,7 @@ export function matchesValueFilter(filter: ValueFilter, value: SqlValue) {
 
 export function normalizeValueFilter(filter: ValueFilter, available: Iterable<SqlValue>) {
   for (const value of available) {
-    if (matchesValueFilter(filter, value)) return filter.mode === "exclude" && !filter.values.size ? undefined : filter;
+    if (!matchesValueFilter(filter, value)) return filter;
   }
   return undefined;
 }
