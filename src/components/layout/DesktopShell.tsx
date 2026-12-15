@@ -32,20 +32,12 @@ export function DesktopShell() {
     window.addEventListener("pointerup", onStop, { once: true });
   };
 
-  const startVerticalResize = (event: React.PointerEvent) => {
-    const handle = event.currentTarget;
-    document.body.classList.add("is-resizing");
-    const startY = event.clientY;
-    const startHeight = resultsHeight;
-    const onMove = (moveEvent: PointerEvent) => setResultsHeight(startHeight + startY - moveEvent.clientY);
-    const onStop = () => {
-      document.body.classList.remove("is-resizing");
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onStop);
-    };
-    handle.setPointerCapture(event.pointerId);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onStop, { once: true });
+  const resultsDrag = useRef<{ startY: number; height: number; maxHeight: number }>();
+  const resizeResults = (handle: HTMLElement, delta: number) => {
+    const container = handle.parentElement;
+    if (!container) return;
+    const height = container.getBoundingClientRect().bottom - handle.getBoundingClientRect().bottom;
+    setResultsHeight(Math.min(container.clientHeight - 112, height + delta));
   };
 
   return (
@@ -65,9 +57,33 @@ export function DesktopShell() {
         <div role="separator" aria-orientation="vertical" aria-label="Nesne gezgini genişliği" className={explorerOpen ? "resize-handle resize-handle-x" : "invisible"} onPointerDown={startHorizontalResize} />
         <main className="col-start-3 row-start-1 grid min-h-0 min-w-0 grid-cols-1 grid-rows-[36px_minmax(0,1fr)]">
           <QueryTabs />
-          <div className="grid min-h-0 min-w-0 grid-cols-1" style={{ gridTemplateRows: `minmax(180px, 1fr) 5px min(${resultsHeight}px, calc(100% - 185px))` }}>
+          <div className="grid min-h-0 min-w-0 grid-cols-1" style={{ gridTemplateRows: `minmax(104px, 1fr) 8px min(${resultsHeight}px, calc(100% - 112px))` }}>
             <QueryEditor />
-            <div role="separator" aria-orientation="horizontal" aria-label="Sonuç paneli yüksekliği" className="resize-handle resize-handle-y" onPointerDown={startVerticalResize} />
+            <div role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Sonuç paneli yüksekliği"
+              className="resize-handle resize-handle-y relative z-10 touch-none select-none focus-visible:bg-accent"
+              onPointerDown={(event) => {
+                if (!event.isPrimary || event.button !== 0) return;
+                const handle = event.currentTarget;
+                const container = handle.parentElement;
+                if (!container) return;
+                resultsDrag.current = {
+                  startY: event.clientY,
+                  height: container.getBoundingClientRect().bottom - handle.getBoundingClientRect().bottom,
+                  maxHeight: container.clientHeight - 112,
+                };
+                handle.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                const drag = resultsDrag.current;
+                if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                setResultsHeight(Math.min(drag.maxHeight, drag.height + drag.startY - event.clientY));
+              }}
+              onLostPointerCapture={() => { resultsDrag.current = undefined; }}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                event.preventDefault();
+                resizeResults(event.currentTarget, event.key === "ArrowUp" ? 24 : -24);
+              }} />
             <ResultsPanel />
           </div>
         </main>
