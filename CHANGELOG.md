@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.37] - 2026-12-15
+
+- Show SQL column types in results and soften grid separators.
+- Keep column filters active when they match no rows.
+- Toggle the Object Explorer from the toolbar.
+
 ## [0.2.36] - 2026-12-15
 
 - Filter stored procedures as you type in Object Explorer.
