@@ -281,14 +281,14 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
         event.preventDefault();
         setMenu({ x: Math.max(4, Math.min(event.clientX, window.innerWidth - 260)), y: Math.max(4, Math.min(event.clientY, window.innerHeight - 190)) });
       }}>
-    <table className="table-fixed border-collapse font-mono" style={{ fontSize, width: 48 + visibleColumns.reduce((width, column) => width + column.getSize(), 0) }}>
+    <table className="table-fixed border-collapse font-mono" style={{ fontSize, width: 36 + visibleColumns.reduce((width, column) => width + column.getSize(), 0) }}>
       <colgroup>
-        <col style={{ width: 48 }} />
+        <col style={{ width: 36 }} />
         {visibleColumns.map((column) => <col key={column.id} style={{ width: column.getSize() }} />)}
       </colgroup>
       <thead className="sticky top-0 z-10 bg-elevated">
         {table.getHeaderGroups().map((group) => <tr key={group.id}>
-          <th className="w-12 border-b border-r border-border/50"><button type="button" className={cn("block h-8 w-full hover:bg-accent/10", selection?.kind === "all" && "bg-accent/20")} aria-label="Tüm satır ve sütunları seç" aria-pressed={selection?.kind === "all"} onClick={selectAll} /></th>
+          <th className="w-9 border-b border-r border-border/40"><button type="button" className={cn("block h-7 w-full hover:bg-accent/10", selection?.kind === "all" && "bg-accent/20")} aria-label="Tüm satır ve sütunları seç" aria-pressed={selection?.kind === "all"} onClick={selectAll} /></th>
           {group.headers.map((header) => {
             const column = header.column;
             const label = String(column.columnDef.header);
@@ -296,7 +296,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
             const dataType = result.columnTypes?.[Number(column.id.slice("column-".length))];
             return <th key={header.id}
               data-result-column={column.id}
-              className={cn("relative border-b border-border/70 px-2 py-1.5 text-left font-sans font-medium", dropTarget === column.id && "bg-accent/20")}>
+              className={cn("relative border-b border-border/70 px-2 py-1 text-left font-mono font-medium", dropTarget === column.id && "bg-accent/20")}>
               <div className="flex items-center gap-1">
                 <button type="button" title="Sütunu sürükle veya Alt+Sol / Alt+Sağ ile taşı"
                   aria-label={label + " sütununu taşı"} className="touch-none select-none cursor-grab rounded p-1 text-muted hover:text-accent active:cursor-grabbing"
@@ -351,10 +351,9 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
               </div>
               {filter?.id === column.id && <ColumnValueFilter anchor={filter.anchor} label={label}
                 rows={rows} column={Number(column.id.slice("column-".length))} value={column.getFilterValue() as ValueFilter | undefined}
-                onClose={() => setFilter(undefined)} onApply={(value) => {
+                onClose={() => setFilter(undefined)} onChange={(value) => {
                   column.setFilterValue(value);
                   setPage(0);
-                  setFilter(undefined);
                 }} />}
               <button type="button" aria-label={label + " sütun genişliğini değiştir"} title="Sürükleyerek sütun genişliğini değiştir"
                 className={cn("absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-accent/40 focus-visible:bg-accent/40",
@@ -372,7 +371,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
         </tr>)}
       </thead>
       <tbody>
-        {pageRows.map((row, index) => <tr key={row.id} data-result-row={row.index} className="odd:bg-background even:bg-elevated/30 hover:bg-accent/10">
+        {pageRows.map((row, index) => <tr key={row.id} data-result-row={row.index} className="bg-background hover:bg-accent/10">
           <td className={cn("border-b border-border/50 text-center text-muted", rowSelected(row.index) && "bg-accent/20")}>
             <button type="button" className="w-full py-1" aria-label={`${pageStart + index + 1}. satırı seç`} aria-pressed={rowSelected(row.index)} onClick={(event) => selectRow(row.index, event.shiftKey)}>{pageStart + index + 1}</button>
           </td>
@@ -408,7 +407,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
                     event.preventDefault();
                     setEdit({ row: row.index, column, text: String(value ?? "") });
                   }}
-                  className="block w-full truncate px-2 py-1.5 text-left" title={value === null ? "NULL" : String(value)}>
+                  className="block w-full truncate px-2 py-0.5 text-left" title={value === null ? "NULL" : String(value)}>
                   {value === null ? <span className="italic text-muted">NULL</span> : String(value)}
                 </button>}
             </td>;
