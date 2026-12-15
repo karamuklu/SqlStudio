@@ -144,7 +144,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
   toggleTheme: () => set((state) => ({ theme: state.theme === "dark" ? "light" : "dark" })),
   setExplorerWidth: (width) => set({ explorerWidth: clamp(width, 190, 440) }),
-  setResultsHeight: (height) => set({ resultsHeight: clamp(height, 190, 520) }),
+  setResultsHeight: (height) => set({ resultsHeight: Math.max(120, height) }),
   setActiveQueryTab: (activeQueryTab) => {
     const state = get();
     const tab = state.queryTabs.find((item) => item.id === activeQueryTab);
