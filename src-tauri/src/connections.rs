@@ -127,6 +127,8 @@ pub struct ObjectDefinitionResult {
 #[serde(rename_all = "camelCase")]
 pub struct QueryResultSet {
     pub columns: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub column_types: Vec<&'static str>,
     pub rows: Vec<Vec<Value>>,
     pub truncated: bool,
 }
@@ -890,6 +892,44 @@ pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql
     execute_query_with_limits(request, database, sql, 100_000, None).await
 }
 
+fn result_column_type(column_type: tiberius::ColumnType) -> &'static str {
+    use tiberius::ColumnType::*;
+    match column_type {
+        Null => "null",
+        Bit | Bitn => "bit",
+        Int1 => "tinyint",
+        Int2 => "smallint",
+        Int4 => "int",
+        Int8 => "bigint",
+        Intn => "integer",
+        Datetime4 => "smalldatetime",
+        Float4 => "real",
+        Float8 | Floatn => "float",
+        Money => "money",
+        Money4 => "smallmoney",
+        Datetime | Datetimen => "datetime",
+        Guid => "uniqueidentifier",
+        Decimaln => "decimal",
+        Numericn => "numeric",
+        Daten => "date",
+        Timen => "time",
+        Datetime2 => "datetime2",
+        DatetimeOffsetn => "datetimeoffset",
+        BigVarBin => "varbinary",
+        BigVarChar => "varchar",
+        BigBinary => "binary",
+        BigChar => "char",
+        NVarchar => "nvarchar",
+        NChar => "nchar",
+        Xml => "xml",
+        Udt => "udt",
+        Text => "text",
+        Image => "image",
+        NText => "ntext",
+        SSVariant => "sql_variant",
+    }
+}
+
 pub(crate) async fn execute_query_with_limits(
     request: ConnectionRequest, database: String, sql: String, max_rows: usize, max_bytes: Option<usize>,
 ) -> Result<QueryExecutionResult, String> {
@@ -911,6 +951,7 @@ pub(crate) async fn execute_query_with_limits(
                 QueryItem::Metadata(metadata) => {
                     result_sets.push(QueryResultSet {
                         columns: metadata.columns().iter().map(|column| column.name().to_string()).collect(),
+                        column_types: metadata.columns().iter().map(|column| result_column_type(column.column_type())).collect(),
                         rows: Vec::new(),
                         truncated: false,
                     });

@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { PanelLeft } from "lucide-react";
 import { ObjectExplorer } from "../object-tree/ObjectExplorer";
 import { QueryEditor } from "../query/QueryEditor";
 import { QueryTabs } from "../query/QueryTabs";
@@ -8,6 +9,7 @@ import { StatusBar } from "./StatusBar";
 import { Toolbar } from "./Toolbar";
 
 export function DesktopShell() {
+  const [explorerOpen, setExplorerOpen] = useState(true);
   const shellRef = useRef<HTMLDivElement>(null);
   const explorerWidth = useStudioStore((state) => state.explorerWidth);
   const resultsHeight = useStudioStore((state) => state.resultsHeight);
@@ -48,11 +50,20 @@ export function DesktopShell() {
 
   return (
     <div ref={shellRef} className="grid h-screen min-h-[620px] min-w-0 grid-cols-1 grid-rows-[42px_minmax(0,1fr)_22px] overflow-hidden bg-background text-foreground">
-      <Toolbar />
-      <div className="grid min-h-0" style={{ gridTemplateColumns: `${explorerWidth}px 4px minmax(0, 1fr)` }}>
-        <ObjectExplorer />
-        <div role="separator" aria-orientation="vertical" aria-label="Nesne gezgini genişliği" className="resize-handle resize-handle-x" onPointerDown={startHorizontalResize} />
-        <main className="grid min-h-0 min-w-0 grid-cols-1 grid-rows-[36px_minmax(0,1fr)]">
+      <div className="flex min-w-0 items-stretch">
+        <button type="button" aria-label={explorerOpen ? "Nesne gezginini gizle" : "Nesne gezginini göster"}
+          title={explorerOpen ? "Nesne gezginini gizle" : "Nesne gezginini göster"}
+          aria-expanded={explorerOpen} aria-controls="database-explorer"
+          onClick={() => setExplorerOpen((open) => !open)}
+          className="shrink-0 border-b border-r border-border bg-panel px-2 text-muted hover:bg-elevated hover:text-foreground">
+          <PanelLeft className="h-4 w-4" />
+        </button>
+        <div className="grid min-w-0 flex-1"><Toolbar /></div>
+      </div>
+      <div className="grid min-h-0" style={{ gridTemplateColumns: explorerOpen ? `${explorerWidth}px 4px minmax(0, 1fr)` : "0 0 minmax(0, 1fr)" }}>
+        <div id="database-explorer" className={explorerOpen ? "flex min-h-0 min-w-0 flex-col [&>aside]:flex-1" : "hidden"}><ObjectExplorer /></div>
+        <div role="separator" aria-orientation="vertical" aria-label="Nesne gezgini genişliği" className={explorerOpen ? "resize-handle resize-handle-x" : "invisible"} onPointerDown={startHorizontalResize} />
+        <main className="col-start-3 row-start-1 grid min-h-0 min-w-0 grid-cols-1 grid-rows-[36px_minmax(0,1fr)]">
           <QueryTabs />
           <div className="grid min-h-0 min-w-0 grid-cols-1" style={{ gridTemplateRows: `minmax(180px, 1fr) 5px min(${resultsHeight}px, calc(100% - 185px))` }}>
             <QueryEditor />

@@ -288,14 +288,15 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
       </colgroup>
       <thead className="sticky top-0 z-10 bg-elevated">
         {table.getHeaderGroups().map((group) => <tr key={group.id}>
-          <th className="w-12 border-b border-r border-border"><button type="button" className={cn("block h-8 w-full hover:bg-accent/10", selection?.kind === "all" && "bg-accent/20")} aria-label="Tüm satır ve sütunları seç" aria-pressed={selection?.kind === "all"} onClick={selectAll} /></th>
+          <th className="w-12 border-b border-r border-border/50"><button type="button" className={cn("block h-8 w-full hover:bg-accent/10", selection?.kind === "all" && "bg-accent/20")} aria-label="Tüm satır ve sütunları seç" aria-pressed={selection?.kind === "all"} onClick={selectAll} /></th>
           {group.headers.map((header) => {
             const column = header.column;
             const label = String(column.columnDef.header);
             const sorted = column.getIsSorted();
+            const dataType = result.columnTypes?.[Number(column.id.slice("column-".length))];
             return <th key={header.id}
               data-result-column={column.id}
-              className={cn("relative border-b border-r border-border px-2 py-1 text-left font-sans font-semibold", dropTarget === column.id && "bg-accent/20")}>
+              className={cn("relative border-b border-border/70 px-2 py-1.5 text-left font-sans font-medium", dropTarget === column.id && "bg-accent/20")}>
               <div className="flex items-center gap-1">
                 <button type="button" title="Sütunu sürükle veya Alt+Sol / Alt+Sağ ile taşı"
                   aria-label={label + " sütununu taşı"} className="touch-none select-none cursor-grab rounded p-1 text-muted hover:text-accent active:cursor-grabbing"
@@ -336,7 +337,10 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
                 <button type="button" className="min-w-0 flex-1 truncate text-left" title={label} onClick={() => {
                   setSelection(undefined);
                   setSelected(Number(column.id.slice("column-".length)));
-                }}>{flexRender(column.columnDef.header, header.getContext())}</button>
+                }}>
+                  <span className="block truncate">{flexRender(column.columnDef.header, header.getContext())}</span>
+                  {dataType && <span className="block truncate font-mono text-[10px] font-normal text-muted">{dataType}</span>}
+                </button>
                 <button type="button" title={label + " filtresi"} aria-label={label + " filtresi"} aria-expanded={filter?.id === column.id}
                   className={cn("rounded p-1 hover:bg-accent/10", column.getIsFiltered() ? "text-accent" : "text-muted")}
                   onClick={(event) => setFilter(filter?.id === column.id ? undefined : { id: column.id, anchor: event.currentTarget })}><Filter className="h-3 w-3" /></button>
@@ -368,8 +372,8 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
         </tr>)}
       </thead>
       <tbody>
-        {pageRows.map((row, index) => <tr key={row.id} data-result-row={row.index} className="odd:bg-background even:bg-panel hover:bg-blue-500/10">
-          <td className={cn("border-b border-r border-border text-center text-muted", rowSelected(row.index) && "bg-accent/20")}>
+        {pageRows.map((row, index) => <tr key={row.id} data-result-row={row.index} className="odd:bg-background even:bg-elevated/30 hover:bg-accent/10">
+          <td className={cn("border-b border-border/50 text-center text-muted", rowSelected(row.index) && "bg-accent/20")}>
             <button type="button" className="w-full py-1" aria-label={`${pageStart + index + 1}. satırı seç`} aria-pressed={rowSelected(row.index)} onClick={(event) => selectRow(row.index, event.shiftKey)}>{pageStart + index + 1}</button>
           </td>
           {row.getVisibleCells().map((cell) => {
@@ -378,7 +382,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
             const editing = edit && edit.row === row.index && edit.column === column;
             const changed = value !== savedRows[row.index][column];
             const picked = rowSelected(row.index) || selection?.kind === "cell" && selection.row === row.index && selection.column === column;
-            return <td key={cell.id} onContextMenu={() => { if (!picked) selectCell(row.index, column); }} className={cn("truncate border-b border-r border-border", picked ? "bg-accent/20" : selectedIndex === column && "bg-accent/10", changed && "text-accent")}>
+            return <td key={cell.id} onContextMenu={() => { if (!picked) selectCell(row.index, column); }} className={cn("truncate border-b border-r border-border/40", picked ? "bg-accent/20" : selectedIndex === column && "bg-accent/10", changed && "text-accent")}>
               {editing ? <input autoFocus aria-label="Hücre değeri" value={edit.text}
                 onFocus={(event) => event.currentTarget.select()}
                 onChange={(event) => setEdit({ ...edit, text: event.target.value })}
