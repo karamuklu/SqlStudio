@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asAlterDefinition, sqlStatementAt, automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, rankSqlCompletions, resolveAliasObject, sqlFunctionCalls } from "./sql-language";
+import { asAlterDefinition, sqlStatementAt, automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, groupByInsertion, matchingJoinColumns, rankSqlCompletions, resolveAliasObject, sqlFunctionCalls } from "./sql-language";
 
 it("selects the current statement and leaves semicolons in literals alone", () => {
   const sql = "SELECT ';' AS Value;\n\nSELECT 2";
@@ -129,4 +129,19 @@ it("runs only the last query when comments appear between statements", () => {
 it("keeps UNION branches together across commented blank lines", () => {
   const sql = "SELECT 1\nUNION ALL\n\n-- second branch\nSELECT 2";
   expect(sqlStatementAt(sql, sql.length).sql).toBe(sql);
+});
+
+it("adds completed standalone fields to an existing GROUP BY", () => {
+  const sql = "SELECT o.CustomerID, o.Na, SUM(o.Total) FROM Orders o GROUP BY o.CustomerID ORDER BY o.CustomerID";
+  const start = sql.indexOf("o.Na");
+  expect(groupByInsertion(sql, start, start + 4, "o.Name")).toBe(sql.indexOf(" ORDER"));
+  expect(groupByInsertion(sql, start, start + 4, "o.CustomerID")).toBeUndefined();
+  const aggregate = sql.indexOf("o.Total");
+  expect(groupByInsertion(sql, aggregate, aggregate + 7, "o.Total")).toBeUndefined();
+});
+
+it("matches JOIN columns by name and keeps server spelling", () => {
+  expect(matchingJoinColumns(["ISLEM_ID", "DESCRIPTION"], ["islem_id", "STATUS"])).toEqual([
+    { left: "ISLEM_ID", right: "islem_id" },
+  ]);
 });
