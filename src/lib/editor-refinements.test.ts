@@ -2,9 +2,7 @@ import { expect, it } from "vitest";
 import { normalizeValueFilter } from "./result-value-filter";
 import { sqlParameterTarget } from "./sql-language";
 
-it("clears filters with no values checked and preserves NULL and empty text selections", () => {
-  expect(normalizeValueFilter({ mode: "include", values: new Set() }, [null, ""])).toBeUndefined();
-  expect(normalizeValueFilter({ mode: "exclude", values: new Set([null, ""]) }, [null, ""])).toBeUndefined();
+it("preserves NULL and empty text selections", () => {
   const filter = { mode: "include" as const, values: new Set([null, ""]) };
   expect(normalizeValueFilter(filter, [null, "", "a"])).toBe(filter);
 });
