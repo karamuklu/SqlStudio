@@ -111,6 +111,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
     accessorFn: (row) => row[index],
     header: name || `(Sütun ${index + 1})`,
     size: 180,
+    minSize: 72,
     filterFn: (row, columnId, value: ValueFilter) => matchesValueFilter(value, row.getValue(columnId)),
   })), [result.columns]);
   const searchTerm = search.trim().toLowerCase();
@@ -119,6 +120,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
     data: rows, columns, state: { columnFilters, columnVisibility, columnOrder, globalFilter: searchTerm },
     getColumnCanGlobalFilter: (column) => column.id === "column-0",
     globalFilterFn: (row, _column, term: string) => row.original.some((value) => String(value ?? "NULL").toLowerCase().includes(term)),
+    columnResizeMode: "onChange",
     onColumnVisibilityChange: setColumnVisibility, onColumnFiltersChange: setColumnFilters,
     getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(), getSortedRowModel: getSortedRowModel(),
   });
@@ -279,7 +281,11 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
         event.preventDefault();
         setMenu({ x: Math.max(4, Math.min(event.clientX, window.innerWidth - 260)), y: Math.max(4, Math.min(event.clientY, window.innerHeight - 190)) });
       }}>
-    <table className="w-full table-fixed border-collapse font-mono" style={{ fontSize, minWidth: 48 + visibleColumns.reduce((width, column) => width + column.getSize(), 0) }}>
+    <table className="table-fixed border-collapse font-mono" style={{ fontSize, width: 48 + visibleColumns.reduce((width, column) => width + column.getSize(), 0) }}>
+      <colgroup>
+        <col style={{ width: 48 }} />
+        {visibleColumns.map((column) => <col key={column.id} style={{ width: column.getSize() }} />)}
+      </colgroup>
       <thead className="sticky top-0 z-10 bg-elevated">
         {table.getHeaderGroups().map((group) => <tr key={group.id}>
           <th className="w-12 border-b border-r border-border"><button type="button" className={cn("block h-8 w-full hover:bg-accent/10", selection?.kind === "all" && "bg-accent/20")} aria-label="Tüm satır ve sütunları seç" aria-pressed={selection?.kind === "all"} onClick={selectAll} /></th>
@@ -289,7 +295,6 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
             const sorted = column.getIsSorted();
             return <th key={header.id}
               data-result-column={column.id}
-              style={{ width: header.getSize() }}
               className={cn("relative border-b border-r border-border px-2 py-1 text-left font-sans font-semibold", dropTarget === column.id && "bg-accent/20")}>
               <div className="flex items-center gap-1">
                 <button type="button" title="Sütunu sürükle veya Alt+Sol / Alt+Sağ ile taşı"
@@ -347,6 +352,17 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
                   setPage(0);
                   setFilter(undefined);
                 }} />}
+              <button type="button" aria-label={label + " sütun genişliğini değiştir"} title="Sürükleyerek sütun genişliğini değiştir"
+                className={cn("absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-accent/40 focus-visible:bg-accent/40",
+                  column.getIsResizing() && "bg-accent")}
+                onMouseDown={header.getResizeHandler()} onTouchStart={header.getResizeHandler()}
+                onDoubleClick={() => column.resetSize()}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                  event.preventDefault();
+                  const width = column.getSize() + (event.key === "ArrowLeft" ? -8 : 8);
+                  table.setColumnSizing((sizes) => ({ ...sizes, [column.id]: Math.max(column.columnDef.minSize ?? 0, width) }));
+                }} />
             </th>;
           })}
         </tr>)}
