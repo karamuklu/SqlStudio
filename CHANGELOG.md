@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.35] - 2026-12-15
+
+- Resize result grid columns by dragging header dividers.
+
 ## [0.2.34] - 2026-12-13
 
 - Hide boxes around invisible characters in SQL query indentation.
