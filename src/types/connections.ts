@@ -93,6 +93,7 @@ export type SqlValue = string | number | boolean | null;
 
 export interface QueryResultSet {
   columns: string[];
+  columnTypes?: string[];
   rows: SqlValue[][];
   truncated: boolean;
 }
