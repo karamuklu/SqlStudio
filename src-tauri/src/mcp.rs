@@ -150,7 +150,7 @@ pub async fn mcp_decide(
     let path = directory.join(format!("{}.request", approval.id));
     let queued = read_request(&path, &approval.id)?;
     if queued != approval {
-        return Err("MCP isteği onay ekranı açıldıktan sonra değişti.".to_string());
+        return Err("MCP isteği okunduktan sonra değişti.".to_string());
     }
     let approved_connection = if allow {
         let connection = connection.filter(|connection| connection.profile.name == queued.connection && database == queued.database)
@@ -160,10 +160,10 @@ pub async fn mcp_decide(
     } else {
         None
     };
-    // Only one decision may remove the original file. Execute the exact reviewed text.
+    // Only one worker may remove the original file. Execute the exact validated text.
     fs::remove_file(path).map_err(|_| "MCP isteği artık beklemiyor.".to_string())?;
     let payload = match approved_connection {
-        None => json!({ "error": "Sorgu kullanıcı tarafından reddedildi." }),
+        None => json!({ "error": "SqlStudio’da etkin bağlantı veya veritabanı istekle eşleşmiyor." }),
         Some(connection) => match tokio::time::timeout(Duration::from_secs(20), execute_query_with_limits(
             connection, database, queued.sql.clone(), 200, Some(MAX_RESULT_BYTES),
         )).await {
