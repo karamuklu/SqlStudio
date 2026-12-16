@@ -79,9 +79,9 @@ codex mcp add sqlstudio -- node "src-tauri/resources/sqlstudio-mcp.mjs"
 esources\sqlstudio-mcp.mjs"
 ```
 
-Kurulum paketlerinde aynı betik uygulamanın `resources` klasörüne dahildir. Codex’te yeni bir oturum açın ve istek için bağlantı ile veritabanının SqlStudio’da görünen adlarını belirtin. `request_select` hedefi, sorguyu ve gerekçeyi gösterir. Her karar tek sorgu için geçerlidir.
+Kurulum paketlerinde aynı betik uygulamanın `resources` klasörüne dahildir. Codex’te yeni bir oturum açın ve istek için bağlantı ile veritabanının SqlStudio’da görünen adlarını belirtin. `request_select` hedefi, sorguyu ve gerekçeyi gösterir. MCP etkin olduğu sürece hedefi eşleşen salt okunur sorgular otomatik çalışır.
 
-MCP tek bir SELECT veya WITH … SELECT kabul eder. Onay penceresi 75 saniye, çalışma süresi 20 saniye ve sonuç sınırı 200 satır / yaklaşık 64 KB’dır. Aktarım yalnızca aynı işletim sistemi hesabında yerel olarak gerçekleşir. Onaylanan sonuçlar isteği gönderen MCP istemcisine döner. SQL Server tarafında erişimi tanısal olarak gerekli nesnelere sınırlanmış salt okunur bir hesap kullanın.
+MCP tek bir SELECT veya WITH … SELECT kabul eder. İstek bekleme süresi 75 saniye, çalışma süresi 20 saniye ve sonuç sınırı 200 satır / yaklaşık 64 KB’dır. Aktarım yalnızca aynı işletim sistemi hesabında yerel olarak gerçekleşir. Sorgu sonuçları isteği gönderen MCP istemcisine döner. SQL Server tarafında erişimi tanısal olarak gerekli nesnelere sınırlanmış salt okunur bir hesap kullanın.
 
 ### SQL Server driver patch
 
