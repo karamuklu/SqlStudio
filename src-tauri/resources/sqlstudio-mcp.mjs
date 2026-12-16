@@ -13,12 +13,12 @@ const protocolVersion = "2025-06-18";
 const properties = {
   connection: { type: "string", minLength: 1, maxLength: 200, description: "Exact name of the active SqlStudio connection." },
   database: { type: "string", minLength: 1, maxLength: 128, description: "Exact name of the active SqlStudio database." },
-  reason: { type: "string", minLength: 1, maxLength: 500, description: "Brief explanation to show in the approval dialog." },
+  reason: { type: "string", minLength: 1, maxLength: 500, description: "Brief explanation of the read-only query." },
   sql: { type: "string", minLength: 1, maxLength: 16000, description: "One SQL Server SELECT or WITH … SELECT query." },
 };
 const tool = {
   name: "request_select",
-  description: "Ask the user to approve one read-only SQL Server query in their local SqlStudio application. Results are returned only after approval. Use only for the connection and database requested by the user.",
+  description: "Run one read-only SQL Server query when MCP is enabled in the local SqlStudio session and the requested target matches. Use only for the connection and database requested by the user.",
   inputSchema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
 };
@@ -80,7 +80,7 @@ async function handle(message) {
       protocolVersion: ["2025-03-26", protocolVersion, "2025-11-25"].includes(params?.protocolVersion) ? params.protocolVersion : protocolVersion,
       capabilities: { tools: {} },
       serverInfo: { name: "sqlstudio", version: "1.0.0" },
-      instructions: "Open SqlStudio, select the requested connection/database, and enable MCP. Each request needs individual approval in SqlStudio.",
+      instructions: "Open SqlStudio, select the requested connection/database, and enable MCP. Matching read-only requests run while MCP is enabled.",
     } });
   }
   if (method === "ping") return send({ id, result: {} });
