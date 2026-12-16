@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.41] - 2026-12-16
+
+- Run matching read-only MCP requests without a dialog during enabled sessions.
+
 ## [0.2.40] - 2026-12-15
 
 - Compact result rows and filter instantly using a searchable value checklist with counts.
