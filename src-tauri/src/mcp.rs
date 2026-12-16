@@ -1,7 +1,7 @@
 use crate::connections::{execute_query_with_limits, ConnectionRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlparser::{ast::Statement, dialect::MsSqlDialect, parser::Parser, tokenizer::{Token, Tokenizer}};
+use sqlparser::{ast::{Query, SetExpr, Statement}, dialect::MsSqlDialect, parser::Parser, tokenizer::{Token, Tokenizer}};
 use std::{fs, io::Read, path::{Path, PathBuf}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tauri::{AppHandle, Manager};
 
@@ -59,6 +59,21 @@ fn reply(directory: &Path, id: &str, payload: Value) -> Result<(), String> {
     result.map_err(|error| format!("MCP yanıtı yazılamadı: {error}"))
 }
 
+fn is_select_query(query: &Query) -> bool {
+    fn is_select_body(body: &SetExpr) -> bool {
+        match body {
+            SetExpr::Select(select) => select.into.is_none(),
+            SetExpr::Query(query) => is_select_query(query),
+            SetExpr::SetOperation { left, right, .. } => is_select_body(left) && is_select_body(right),
+            _ => false,
+        }
+    }
+
+    query.with.as_ref().map_or(true, |with| {
+        with.cte_tables.iter().all(|cte| is_select_query(&cte.query))
+    }) && is_select_body(&query.body)
+}
+
 fn validate_select(sql: &str) -> Result<(), String> {
     if sql.chars().any(|ch| (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
         || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
@@ -67,7 +82,7 @@ fn validate_select(sql: &str) -> Result<(), String> {
     let dialect = MsSqlDialect {};
     let statements = Parser::parse_sql(&dialect, sql)
         .map_err(|_| "MCP yalnızca tek bir geçerli SELECT sorgusunu kabul eder.".to_string())?;
-    if !matches!(statements.as_slice(), [Statement::Query(_)]) {
+    if !matches!(statements.as_slice(), [Statement::Query(query)] if is_select_query(query)) {
         return Err("MCP yalnızca tek bir SELECT sorgusunu kabul eder.".to_string());
     }
     let tokens = Tokenizer::new(&dialect, sql).tokenize()
@@ -100,7 +115,8 @@ fn validate_select(sql: &str) -> Result<(), String> {
         matches!(word.as_str(), "OPENROWSET" | "OPENQUERY" | "OPENDATASOURCE" | "OPENXML")
             || unquoted && matches!(word.as_str(), "INTO" | "NEXT" | "EXEC" | "EXECUTE" | "INSERT"
                 | "UPDATE" | "DELETE" | "MERGE" | "CREATE" | "ALTER" | "DROP" | "TRUNCATE"
-                | "GRANT" | "REVOKE" | "DENY" | "BACKUP" | "RESTORE" | "USE" | "DBCC")
+                | "GRANT" | "REVOKE" | "DENY" | "BACKUP" | "RESTORE" | "USE" | "DBCC"
+                | "UPDLOCK" | "XLOCK" | "TABLOCKX")
     });
     if forbidden {
         return Err("MCP sorgusunda yazma, sıra ilerletme veya harici bağlantı ifadeleri kullanılamaz.".to_string());
@@ -150,7 +166,7 @@ pub async fn mcp_decide(
     let path = directory.join(format!("{}.request", approval.id));
     let queued = read_request(&path, &approval.id)?;
     if queued != approval {
-        return Err("MCP isteği onay ekranı açıldıktan sonra değişti.".to_string());
+        return Err("MCP isteği okunduktan sonra değişti.".to_string());
     }
     let approved_connection = if allow {
         let connection = connection.filter(|connection| connection.profile.name == queued.connection && database == queued.database)
@@ -160,10 +176,10 @@ pub async fn mcp_decide(
     } else {
         None
     };
-    // Only one decision may remove the original file. Execute the exact reviewed text.
+    // Only one worker may remove the original file. Execute the exact validated text.
     fs::remove_file(path).map_err(|_| "MCP isteği artık beklemiyor.".to_string())?;
     let payload = match approved_connection {
-        None => json!({ "error": "Sorgu kullanıcı tarafından reddedildi." }),
+        None => json!({ "error": "SqlStudio’da etkin bağlantı veya veritabanı istekle eşleşmiyor." }),
         Some(connection) => match tokio::time::timeout(Duration::from_secs(20), execute_query_with_limits(
             connection, database, queued.sql.clone(), 200, Some(MAX_RESULT_BYTES),
         )).await {
@@ -184,6 +200,8 @@ mod tests {
         for query in [
             "SELECT TOP (20) [UPDATE], 'DELETE INTO' FROM dbo.Orders;",
             "WITH Stock AS (SELECT ItemId FROM dbo.Stock) SELECT ItemId FROM Stock;",
+            "SELECT 1 UNION ALL SELECT 2",
+            "SELECT * FROM dbo.Stock WITH (NOLOCK)",
         ] {
             assert!(validate_select(query).is_ok(), "{query}");
         }
@@ -194,6 +212,11 @@ mod tests {
         for query in [
             "UPDATE dbo.Stock SET Balance = 0",
             "SELECT 1; SELECT 2;",
+            "EXEC dbo.SendMail",
+            "SET NOCOUNT ON",
+            "VALUES (1)",
+            "WITH c AS (SELECT 1 AS id) VALUES (1)",
+            "SELECT * FROM dbo.Stock WITH (XLOCK)",
             "SELECT 1 SELECT 2",
             "SELECT * INTO dbo.Copy FROM dbo.Stock",
             "WITH c AS (SELECT Id FROM dbo.Stock) DELETE FROM c",
