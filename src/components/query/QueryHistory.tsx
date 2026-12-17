@@ -14,6 +14,7 @@ export function QueryHistory() {
   const [queryId, setQueryId] = useState("");
   const [saveError, setSaveError] = useState(false);
   const [open, setOpen] = useState(false);
+  const [ignoreTrimWhitespace, setIgnoreTrimWhitespace] = useState(false);
 
   const documents = Array.from(new Map(versions.slice().reverse().map((item) => [item.queryId, item])).values()).reverse();
   const entries = versions.filter((item) => item.queryId === queryId);
@@ -57,12 +58,16 @@ export function QueryHistory() {
         </label>}
         <Button variant="outline" className="ml-auto" onClick={() => dialog.current?.close()}>Kapat</Button>
       </div>
+      <label className="my-2 flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={ignoreTrimWhitespace} onChange={(event) => setIgnoreTrimWhitespace(event.currentTarget.checked)} />
+        Girinti ve satır sonu boşluklarını yok say
+      </label>
       {saveError && <p role="alert" className="mt-2 text-xs text-red-500">Güncel metin yerel geçmişe kaydedilemedi.</p>}
       {open && original ? <div className="mt-3">
         <div className="mb-1 grid grid-cols-2 px-2 text-xs text-muted"><span>Eski sürüm</span><span>{live ? "Güncel metin" : "Son kaydedilen sürüm"}</span></div>
         <DiffEditor height="65vh" language="sql" original={original.content} modified={current}
           theme={theme === "dark" ? "sqlstudio-dark" : "sqlstudio-light"}
-          options={{ readOnly: true, originalEditable: false, automaticLayout: true, renderSideBySide: true, minimap: { enabled: false }, ignoreTrimWhitespace: false }} />
+          options={{ readOnly: true, originalEditable: false, automaticLayout: true, renderSideBySide: true, minimap: { enabled: false }, ignoreTrimWhitespace }} />
       </div> : <p className="mt-4 text-sm text-muted">Henüz karşılaştırılacak sorgu sürümü yok.</p>}
     </dialog>
   </>;
