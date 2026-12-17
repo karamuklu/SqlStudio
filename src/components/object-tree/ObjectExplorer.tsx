@@ -114,9 +114,9 @@ function ViewNode({ database, view, depth }: { database: string; view: DatabaseO
 
 function RootGroup({ database, group, objects, depth }: { database: string; group: (typeof rootGroups)[number]; objects: DatabaseObject[]; depth: number }) {
   const [open, setOpen] = useState(false);
-  const [procedureSearch, setProcedureSearch] = useState("");
+  const [objectSearch, setObjectSearch] = useState("");
   const items = objects.filter((item) => item.kind === group.kind);
-  const query = procedureSearch.trim().toLowerCase();
+  const query = objectSearch.trim().toLowerCase();
   const visibleItems = query ? items.filter(({ schema, name }) => `${schema}.${name}`.toLowerCase().includes(query)) : items;
   const GroupIcon = group.icon;
   return <li>
@@ -124,12 +124,12 @@ function RootGroup({ database, group, objects, depth }: { database: string; grou
       <Caret open={open} /><Folder className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span>{group.label}</span><span className="text-muted">({query ? `${visibleItems.length}/${items.length}` : items.length})</span>
     </button>
     {open && <ul>
-      {group.kind === "procedure" && <li className="sticky top-0 z-10 bg-panel py-1 pl-12 pr-2">
-        <input type="search" aria-label="Filter stored procedures" placeholder="Filter procedures..."
-          autoFocus value={procedureSearch} onChange={(event) => setProcedureSearch(event.currentTarget.value)}
+      {items.length > 0 && <li className="sticky top-0 z-10 bg-panel py-1 pl-12 pr-2">
+        <input type="search" aria-label={`Filter ${group.label.toLowerCase()}`} placeholder="Filter by name…"
+          autoFocus value={objectSearch} onChange={(event) => setObjectSearch(event.currentTarget.value)}
           className="w-full min-w-0 rounded border border-border bg-background px-2 py-1 text-[11px]" />
       </li>}
-      {query && !visibleItems.length && <li className="py-1 pl-12 text-muted" role="status">No matching procedures</li>}
+      {query && !visibleItems.length && <li className="py-1 pl-12 text-muted" role="status">No matching objects</li>}
       {visibleItems.map((item) => group.kind === "table"
       ? <TableNode key={`${item.schema}-${item.name}`} database={database} table={item} depth={depth + 1} />
       : group.kind === "view"
