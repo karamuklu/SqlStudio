@@ -6,7 +6,7 @@ import type { SqlValue } from "../../types/connections";
 import { Button } from "../ui/button";
 
 const jobsSql = `
-SELECT TOP (500) j.name, j.enabled, h.run_date, h.run_time, h.run_status
+SELECT TOP (500) CONVERT(nvarchar(36), j.job_id), j.name, j.enabled, h.run_date, h.run_time, h.run_status
 FROM dbo.sysjobs_view AS j
 OUTER APPLY (
     SELECT TOP (1) run_date, run_time, run_status
@@ -16,6 +16,20 @@ OUTER APPLY (
 ) AS h
 ORDER BY j.name, j.job_id
 `;
+function historySql(jobId: string) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(jobId)) {
+    throw new Error("Geçersiz SQL Agent iş kimliği.");
+  }
+  return `
+SELECT TOP (50) h.instance_id, h.run_date, h.run_time, h.run_status, h.run_duration,
+       CONVERT(nvarchar(4000), h.message)
+FROM dbo.sysjobhistory AS h
+JOIN dbo.sysjobs_view AS j ON j.job_id = h.job_id
+WHERE j.job_id = CONVERT(uniqueidentifier, '${jobId}') AND h.step_id = 0
+ORDER BY h.instance_id DESC
+`;
+}
+
 const statuses = ["Başarısız", "Başarılı", "Yeniden deneme", "İptal", "Çalışıyor"];
 function lastRun(date: SqlValue, time: SqlValue) {
   if (!date || time === null) return "—";
@@ -30,10 +44,28 @@ export function SqlAgent() {
   const connection = useStudioStore((state) => state.activeConnectionRequest);
   const [snapshot, setSnapshot] = useState<{ connection: typeof connection; rows?: SqlValue[][]; error?: string }>();
   const [busy, setBusy] = useState(false);
+  const historyRevision = useRef(0);
+  const [history, setHistory] = useState<{ connection: typeof connection; name: string; rows?: SqlValue[][]; error?: string }>();
+
+  async function loadHistory(jobId: string, name: string) {
+    if (!connection) return;
+    const id = ++historyRevision.current;
+    setHistory({ connection, name });
+    try {
+      const result = await connectionApi.execute(connection, "msdb", historySql(jobId));
+      if (!result.succeeded) throw new Error(result.message);
+      if (id === historyRevision.current) setHistory({ connection, name, rows: result.resultSets[0]?.rows ?? [] });
+    } catch (error) {
+      if (id === historyRevision.current) setHistory({ connection, name, error: String(error) });
+    }
+  }
+
 
   async function refresh() {
     if (!connection) return;
     const id = ++revision.current;
+    historyRevision.current++;
+    setHistory(undefined);
     setBusy(true);
     setSnapshot(undefined);
     try {
@@ -49,13 +81,14 @@ export function SqlAgent() {
   }
 
   const current = snapshot?.connection === connection ? snapshot : undefined;
+  const currentHistory = history?.connection === connection ? history : undefined;
   return <>
     <Button className="shrink-0" disabled={!connection} title="SQL Server Agent" onClick={() => {
       dialog.current?.showModal();
       void refresh();
     }}><CalendarClock className="h-3.5 w-3.5" /> SQL Agent</Button>
-    <dialog ref={dialog} aria-labelledby="sql-agent-title" onClose={() => { revision.current++; setSnapshot(undefined); setBusy(false); }}
-      className="w-[56rem] max-w-[95vw] rounded-lg border border-border bg-panel p-4 text-foreground backdrop:bg-black/50">
+    <dialog ref={dialog} aria-labelledby="sql-agent-title" onClose={() => { revision.current++; historyRevision.current++; setHistory(undefined); setSnapshot(undefined); setBusy(false); }}
+      className="w-[56rem] max-w-[95vw] max-h-[90vh] overflow-auto rounded-lg border border-border bg-panel p-4 text-foreground backdrop:bg-black/50">
       <header className="flex flex-wrap items-center gap-3">
         <h2 id="sql-agent-title" className="font-semibold">SQL Server Agent</h2>
         <span className="text-xs text-muted">{connection?.profile.name}</span>
@@ -65,18 +98,42 @@ export function SqlAgent() {
       {busy && <p role="status" className="mt-3 text-xs text-muted">İşler okunuyor…</p>}
       {current?.error && <p role="alert" className="mt-3 whitespace-pre-wrap text-sm text-red-500">{current.error}</p>}
       {current?.rows?.length === 0 && <p className="mt-3 text-sm text-muted">Görünür SQL Agent işi yok.</p>}
-      {!!current?.rows?.length && <div className="mt-3 max-h-[55vh] overflow-auto rounded border border-border bg-background">
+      {!!current?.rows?.length && <div className="mt-3 max-h-[40vh] overflow-auto rounded border border-border bg-background">
         <table className="w-full text-left text-xs">
           <thead className="sticky top-0 bg-panel"><tr>{["İş", "Etkin", "Son çalışma (sunucu saati)", "Son sonuç"].map((label) =>
             <th key={label} scope="col" className="border-b border-border px-3 py-2">{label}</th>)}</tr></thead>
-          <tbody>{current.rows.map(([name, enabled, date, time, status]) => <tr key={String(name)} className="border-b border-border/50 hover:bg-elevated">
-            <td className="px-3 py-1.5">{name}</td>
+          <tbody>{current.rows.map(([jobId, name, enabled, date, time, status]) => <tr key={String(jobId)} className="border-b border-border/50 hover:bg-elevated">
+            <td className="px-3 py-1.5">
+              <button type="button" className="text-primary underline underline-offset-2"
+                onClick={() => void loadHistory(String(jobId), String(name))}>{name}</button>
+            </td>
             <td className="px-3 py-1.5">{enabled ? "Evet" : "Hayır"}</td>
             <td className="px-3 py-1.5 tabular-nums">{lastRun(date, time)}</td>
             <td className="px-3 py-1.5">{status === null ? "—" : statuses[Number(status)] ?? String(status)}</td>
           </tr>)}</tbody>
         </table>
       </div>}
+      {currentHistory && <section className="mt-4">
+        <h3 className="text-sm font-semibold">{currentHistory.name} · Son 50 çalışma</h3>
+        {currentHistory.error && <p role="alert" className="mt-2 text-xs text-red-500">{currentHistory.error}</p>}
+        {!currentHistory.error && !currentHistory.rows && <p role="status" className="mt-2 text-xs text-muted">Geçmiş okunuyor…</p>}
+        {currentHistory.rows?.length === 0 && <p className="mt-2 text-xs text-muted">Çalışma kaydı bulunamadı.</p>}
+        {!!currentHistory.rows?.length && <div className="mt-2 max-h-[28vh] overflow-auto rounded border border-border">
+          <table className="w-full text-left text-xs">
+            <thead className="sticky top-0 bg-panel"><tr>{["Çalışma (sunucu saati)", "Sonuç", "Süre", "Mesaj"].map((label) =>
+              <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
+            <tbody>{currentHistory.rows.map(([id, date, time, status, duration, message]) => {
+              const clock = String(duration ?? 0).padStart(6, "0");
+              return <tr key={String(id)} className="border-t border-border/50 align-top">
+                <td className="whitespace-nowrap p-2 tabular-nums">{lastRun(date, time)}</td>
+                <td className="p-2">{status === null ? "—" : statuses[Number(status)] ?? String(status)}</td>
+                <td className="p-2 tabular-nums">{clock.slice(0, -4)}:{clock.slice(-4, -2)}:{clock.slice(-2)}</td>
+                <td className="whitespace-pre-wrap break-words p-2">{message}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>}
+      </section>}
     </dialog>
   </>;
 }
