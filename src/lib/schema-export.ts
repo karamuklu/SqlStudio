@@ -2,7 +2,26 @@ import schemaQuery from "./schema-export.sql?raw";
 import { connectionApi } from "./connection-api";
 import type { ConnectionRequest } from "../types/connections";
 
-const sections = ["Schemas", "Tables", "Views, procedures, functions and triggers", "Primary and unique keys", "Checks", "Foreign keys"];
+const sections = ["Schemas", "Tables", "Views, procedures, functions and triggers", "Primary and unique keys", "Checks", "Foreign keys", "Data types", "Indexes", "Synonyms"];
+
+export const schemaFolders = ["DataTypes", "Indexes", "Procedures", "ScalarFunctions", "Synonyms", "TableFunctions", "Tables", "Triggers", "Views", "Schemas", "Constraints"] as const;
+export type SchemaFolder = typeof schemaFolders[number];
+export type SchemaFile = { folder: SchemaFolder; name: string; sql: string };
+
+const moduleFolders: Record<string, SchemaFolder> = {
+  VIEW: "Views",
+  SQL_STORED_PROCEDURE: "Procedures",
+  CLR_STORED_PROCEDURE: "Procedures",
+  REPLICATION_FILTER_PROCEDURE: "Procedures",
+  SQL_SCALAR_FUNCTION: "ScalarFunctions",
+  CLR_SCALAR_FUNCTION: "ScalarFunctions",
+  SQL_INLINE_TABLE_VALUED_FUNCTION: "TableFunctions",
+  SQL_TABLE_VALUED_FUNCTION: "TableFunctions",
+  CLR_TABLE_VALUED_FUNCTION: "TableFunctions",
+  SQL_TRIGGER: "Triggers",
+  CLR_TRIGGER: "Triggers",
+  DATABASE_TRIGGER: "Triggers",
+};
 
 function comment(text: string) {
   return text.split(/\r\n|[\r\n]/).map((line) => "-- " + line).join("\n");
@@ -14,47 +33,80 @@ export async function exportSchema(request: ConnectionRequest, database: string)
     throw new Error("Şema eksiksiz okunamadı. " + message);
   }
   let missing = 0;
+  const files: SchemaFile[] = [];
+  const names = new Set<string>();
   const scripts = resultSets.map((set, index) => {
     const entries = set.rows.map((row) => {
       const label = row.slice(0, -1).filter(Boolean).join(" · ");
       const definition = row.at(-1);
-      if (typeof definition === "string" && definition.trim()) return comment(label) + "\n" + definition + "\nGO";
-      missing++;
-      return comment(label + " — definition unavailable (encrypted, CLR, or insufficient permissions)");
+      const hasDefinition = typeof definition === "string" && Boolean(definition.trim());
+      if (!hasDefinition) missing++;
+      const script = hasDefinition
+        ? comment(label) + "\n" + definition + "\nGO"
+        : comment(label + " — definition unavailable (unsupported object, encrypted definition, or insufficient permissions)");
+      const folder: SchemaFolder = index === 2
+        ? moduleFolders[String(row[2])] ?? "Procedures"
+        : (["Schemas", "Tables", "Procedures", "Constraints", "Constraints", "Constraints", "DataTypes", "Indexes", "Synonyms"] as const)[index];
+      const stem = row.slice(0, index === 2 ? 2 : -1).filter(Boolean).join(".")
+        .replace(/[^\p{L}\p{N}_.-]/gu, "_").slice(0, 90).replace(/^\.+|\.+$/g, "") || "object";
+      let name = "obj-" + stem + ".sql";
+      for (let suffix = 2; names.has((folder + "/" + name).toLowerCase()); suffix++) {
+        name = "obj-" + stem + "-" + suffix + ".sql";
+      }
+      names.add((folder + "/" + name).toLowerCase());
+      files.push({ folder, name, sql: script + "\n" });
+      return script;
     });
     return [comment(sections[index]), ...entries].join("\n\n");
   });
   const sql = [
     comment("Database schema snapshot: " + database),
     comment("Review dependencies and advanced table features before using these scripts for restoration."),
-    ...scripts,
+    ...[0, 6, 1, 8, 2, 3, 7, 4, 5].map((index) => scripts[index]),
   ].join("\n\n") + "\n";
   const filename = (database.replace(/[^\p{L}\p{N}_.-]/gu, "_").slice(0, 80) || "database") + "-schema.sql";
-  return { sql, filename, missing };
+  return { sql, filename, missing, files, database };
 }
 
-export async function uploadSchema(repository: string, token: string, sql: string, filename: string) {
+export async function uploadSchema(repository: string, token: string, files: SchemaFile[]) {
   const repo = repository.trim();
   if (!/^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i.test(repo) || /\/\.{1,2}$/.test(repo)) {
     throw new Error("GitHub deposunu sahip/depo biçiminde yazın.");
   }
-  const url = "https://api.github.com/repos/" + repo;
-  const headers = { Authorization: "Bearer " + token.trim(), Accept: "application/vnd.github+json" };
-  const signal = AbortSignal.timeout(30_000);
-  const metadata = await fetch(url, { headers, signal, redirect: "error" });
-  if (!metadata.ok) throw new Error("GitHub deposu okunamadı (HTTP " + metadata.status + ").");
-  const destination = await metadata.json() as { private?: boolean; visibility?: string };
-  if (destination.private !== true || destination.visibility !== "private") throw new Error("Şema yalnızca özel GitHub deposuna gönderilebilir.");
 
-  const bytes = new TextEncoder().encode(sql);
-  if (bytes.length > 20 * 1024 * 1024) throw new Error("Şema 20 MB sınırını aşıyor. SQL dosyasını indirerek aktarın.");
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const path = "schema-backups/" + stamp + "-" + crypto.randomUUID() + "-" + encodeURIComponent(filename);
-  const upload = await fetch(url + "/contents/" + path, {
-    method: "PUT", headers: { ...headers, "Content-Type": "application/json" }, signal, redirect: "error",
-    body: JSON.stringify({ message: "chore: export database schema", content: btoa(binary) }),
+  async function github<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    const response = await fetch("https://api.github.com/repos/" + repo + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + token.trim(),
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+      redirect: "error",
+    });
+    if (!response.ok) throw new Error("GitHub işlemi tamamlanamadı (HTTP " + response.status + "). Depo yazma iznini ve dal kurallarını kontrol edin.");
+    return response.json() as Promise<T>;
+  }
+
+  const destination = await github<{ private: boolean; visibility: string; default_branch: string }>("");
+  if (!destination.private || destination.visibility !== "private") throw new Error("Şema yalnızca özel GitHub deposuna gönderilebilir.");
+  const branch = destination.default_branch.split("/").map(encodeURIComponent).join("/");
+  const { object } = await github<{ object: { sha: string } }>("/git/ref/heads/" + branch);
+  const { tree: base } = await github<{ tree: { sha: string } }>("/git/commits/" + object.sha);
+  const root = "schema-backups/" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + crypto.randomUUID();
+  const tree = files.map((file) => ({
+    path: [root, file.folder, file.name].join("/"), mode: "100644", type: "blob", content: file.sql,
+  }));
+  const body = { base_tree: base.sha, tree };
+  if (new TextEncoder().encode(JSON.stringify(body)).length > 20 * 1024 * 1024) {
+    throw new Error("Şema 20 MB sınırını aşıyor. Klasörlere kaydedip Git ile aktarın.");
+  }
+  const createdTree = await github<{ sha: string }>("/git/trees", "POST", body);
+  const commit = await github<{ sha: string }>("/git/commits", "POST", {
+    message: "chore: export database schema", tree: createdTree.sha, parents: [object.sha],
   });
-  if (!upload.ok) throw new Error("GitHub aktarımı tamamlanamadı (HTTP " + upload.status + "). Depo için Contents yazma iznini ve dal kurallarını kontrol edin.");
+  await github("/git/refs/heads/" + branch, "PATCH", { sha: commit.sha, force: false });
+  return root;
 }
