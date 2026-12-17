@@ -10,11 +10,11 @@ IF ISNULL(HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION'), 0) = 0
 SELECT s.name AS schema_name,
        N'CREATE SCHEMA ' + (QUOTENAME(s.name) COLLATE DATABASE_DEFAULT) + N';' AS definition
 FROM sys.schemas s
-WHERE s.name <> N'dbo' AND EXISTS (
+WHERE s.name <> N'dbo' AND (EXISTS (SELECT 1 FROM sys.types ty WHERE ty.schema_id = s.schema_id AND ty.is_user_defined = 1) OR EXISTS (
     SELECT 1 FROM sys.objects o
     WHERE o.schema_id = s.schema_id AND o.is_ms_shipped = 0
-      AND o.type IN ('U','V','P','PC','FN','IF','TF','FS','FT','TR','TA')
-)
+      AND o.type IN ('U','V','P','PC','RF','FN','IF','TF','FS','FT','TR','TA','SN')
+))
 ORDER BY s.name;
 
 SELECT s.name AS schema_name, t.name AS object_name,
@@ -134,3 +134,64 @@ CROSS APPLY (
 ) cols
 WHERE t.is_ms_shipped = 0
 ORDER BY s.name, t.name, fk.name;
+
+SELECT s.name AS schema_name, ty.name AS object_name,
+       CASE WHEN ty.is_assembly_type = 0 AND ty.is_table_type = 0 THEN
+         N'CREATE TYPE ' + (QUOTENAME(s.name) COLLATE DATABASE_DEFAULT) + N'.' + (QUOTENAME(ty.name) COLLATE DATABASE_DEFAULT)
+         + N' FROM ' + (QUOTENAME(base.name) COLLATE DATABASE_DEFAULT)
+         + CASE
+           WHEN base.name IN ('varchar','char','binary','varbinary','nvarchar','nchar') THEN N'('
+             + CASE WHEN ty.max_length = -1 THEN N'MAX' ELSE CONVERT(nvarchar(10), ty.max_length / CASE WHEN base.name IN ('nchar','nvarchar') THEN 2 ELSE 1 END) END + N')'
+           WHEN base.name IN ('decimal','numeric') THEN N'(' + CONVERT(nvarchar(10), ty.precision) + N',' + CONVERT(nvarchar(10), ty.scale) + N')'
+           WHEN base.name IN ('datetime2','datetimeoffset','time') THEN N'(' + CONVERT(nvarchar(10), ty.scale) + N')'
+           WHEN base.name = 'float' THEN N'(' + CONVERT(nvarchar(10), ty.precision) + N')'
+           ELSE N'' END
+         + CASE WHEN ty.is_nullable = 1 THEN N' NULL;' ELSE N' NOT NULL;' END
+       END AS definition
+FROM sys.types ty
+JOIN sys.schemas s ON s.schema_id = ty.schema_id
+LEFT JOIN sys.types base ON base.user_type_id = ty.system_type_id AND base.system_type_id = ty.system_type_id
+WHERE ty.is_user_defined = 1
+ORDER BY s.name, ty.name;
+
+SELECT s.name AS schema_name, o.name AS object_name, i.name AS index_name,
+       CASE WHEN i.type IN (1, 2) AND i.data_space_id = ds.data_space_id AND ds.type = 'FG' THEN
+         N'CREATE ' + CASE WHEN i.is_unique = 1 THEN N'UNIQUE ' ELSE N'' END + (i.type_desc COLLATE DATABASE_DEFAULT)
+         + N' INDEX ' + (QUOTENAME(i.name) COLLATE DATABASE_DEFAULT) + N' ON '
+         + (QUOTENAME(s.name) COLLATE DATABASE_DEFAULT) + N'.' + (QUOTENAME(o.name) COLLATE DATABASE_DEFAULT)
+         + N' (' + (key_columns.definition COLLATE DATABASE_DEFAULT) + N')'
+         + COALESCE(N' INCLUDE (' + (included.definition COLLATE DATABASE_DEFAULT) + N')', N'')
+         + COALESCE(N' WHERE ' + (i.filter_definition COLLATE DATABASE_DEFAULT), N'')
+         + N' ON ' + (QUOTENAME(ds.name) COLLATE DATABASE_DEFAULT) + N';'
+         + CASE WHEN i.is_disabled = 1 THEN NCHAR(10) + N'ALTER INDEX ' + (QUOTENAME(i.name) COLLATE DATABASE_DEFAULT)
+           + N' ON ' + (QUOTENAME(s.name) COLLATE DATABASE_DEFAULT) + N'.' + (QUOTENAME(o.name) COLLATE DATABASE_DEFAULT)
+           + N' DISABLE;' ELSE N'' END
+       END AS definition
+FROM sys.indexes i
+JOIN sys.objects o ON o.object_id = i.object_id
+JOIN sys.schemas s ON s.schema_id = o.schema_id
+LEFT JOIN sys.data_spaces ds ON ds.data_space_id = i.data_space_id
+CROSS APPLY (
+    SELECT STRING_AGG(CONVERT(nvarchar(max), (QUOTENAME(c.name) COLLATE DATABASE_DEFAULT)
+        + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N' ASC' END), N', ')
+        WITHIN GROUP (ORDER BY ic.key_ordinal) AS definition
+    FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+    WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
+) key_columns
+CROSS APPLY (
+    SELECT STRING_AGG(CONVERT(nvarchar(max), QUOTENAME(c.name) COLLATE DATABASE_DEFAULT), N', ')
+        WITHIN GROUP (ORDER BY ic.index_column_id) AS definition
+    FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+    WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.is_included_column = 1
+) included
+WHERE o.is_ms_shipped = 0 AND o.type IN ('U','V') AND i.index_id > 0 AND i.is_hypothetical = 0
+  AND i.is_primary_key = 0 AND i.is_unique_constraint = 0
+ORDER BY s.name, o.name, i.name;
+
+SELECT s.name AS schema_name, sy.name AS object_name,
+       N'CREATE SYNONYM ' + (QUOTENAME(s.name) COLLATE DATABASE_DEFAULT) + N'.' + (QUOTENAME(sy.name) COLLATE DATABASE_DEFAULT)
+       + N' FOR ' + (sy.base_object_name COLLATE DATABASE_DEFAULT) + N';' AS definition
+FROM sys.synonyms sy
+JOIN sys.schemas s ON s.schema_id = sy.schema_id
+WHERE sy.is_ms_shipped = 0
+ORDER BY s.name, sy.name;

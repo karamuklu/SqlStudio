@@ -35,6 +35,51 @@ async fn save_schema_dump(app: tauri::AppHandle, filename: String, sql: String) 
     }).await.map_err(|error| format!("SQL dosyası kaydedilemedi: {error}"))?
 }
 
+#[derive(serde::Deserialize)]
+struct SchemaDumpFile {
+    folder: String,
+    name: String,
+    sql: String,
+}
+
+#[tauri::command]
+async fn save_schema_directory(app: tauri::AppHandle, files: Vec<SchemaDumpFile>) -> Result<String, String> {
+    const FOLDERS: &[&str] = &["DataTypes", "Indexes", "Procedures", "ScalarFunctions", "Synonyms",
+        "TableFunctions", "Tables", "Triggers", "Views", "Schemas", "Constraints"];
+    for file in &files {
+        let valid_name = file.name.starts_with("obj-") && file.name.ends_with(".sql")
+            && file.name.len() <= 400
+            && file.name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.'));
+        if !valid_name || !FOLDERS.contains(&file.folder.as_str()) {
+            return Err("Geçersiz şema dosyası yolu.".into());
+        }
+    }
+    let downloads = app.path().download_dir()
+        .map_err(|error| format!("İndirilenler klasörü bulunamadı: {error}"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| error.to_string())?.as_millis();
+        let directory = downloads.join(format!("SqlStudio-schema-{stamp}"));
+        std::fs::create_dir(&directory).map_err(|error| format!("Şema klasörü oluşturulamadı: {error}"))?;
+        let write_files = || -> std::io::Result<()> {
+            for folder in FOLDERS {
+                std::fs::create_dir(directory.join(folder))?;
+            }
+            for file in files {
+                let path = directory.join(file.folder).join(file.name);
+                std::fs::OpenOptions::new().write(true).create_new(true).open(path)?
+                    .write_all(file.sql.as_bytes())?;
+            }
+            Ok(())
+        };
+        if let Err(error) = write_files() {
+            let _ = std::fs::remove_dir_all(&directory);
+            return Err(format!("Şema klasörü kaydedilemedi: {error}"));
+        }
+        Ok(directory.to_string_lossy().into_owned())
+    }).await.map_err(|error| format!("Şema klasörü kaydedilemedi: {error}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -57,6 +102,7 @@ pub fn run() {
             connections::estimate_sql_plan,
             connections::discover_sql_instances,
             save_schema_dump,
+            save_schema_directory,
             mcp::mcp_pending,
             mcp::mcp_decide,
         ])
