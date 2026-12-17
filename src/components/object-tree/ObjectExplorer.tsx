@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { objectChildrenKey, useStudioStore } from "../../store/studio-store";
 import type { DatabaseObject, DatabaseObjectKind } from "../../types/connections";
+import { DefinitionSearch } from "./DefinitionSearch";
 import { cn } from "../../lib/cn";
 
 type Icon = ComponentType<{ className?: string }>;
@@ -197,6 +198,7 @@ function ConnectionExplorer() {
         <Filter className="h-3.5 w-3.5" />
       </button>
       <button type="button" disabled={!request || loading} title="Refresh" onClick={() => void refresh()} className="rounded p-1 hover:bg-elevated disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /></button>
+      <DefinitionSearch />
     </div>
     {request && pickerOpen && <div className="shrink-0 border-b border-border p-2 text-xs">
       <input aria-label="Veritabanı ara" placeholder="Veritabanı ara…" value={search} onChange={(event) => setSearch(event.target.value)}
