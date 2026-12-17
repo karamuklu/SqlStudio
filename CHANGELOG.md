@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.43] - 2026-12-17
+
+- Keep result row numbers visible and fit columns to page contents.
+- Add a read-only SQL Server Activity Monitor.
+
 ## [0.2.42] - 2026-12-17
 
 - Search SQL definitions, filter database object groups, and ignore line whitespace in comparisons.
