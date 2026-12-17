@@ -29,7 +29,8 @@ export function DefinitionSearch() {
         FROM sys.sql_modules m
         JOIN sys.objects o ON o.object_id = m.object_id
         JOIN sys.schemas s ON s.schema_id = o.schema_id
-        WHERE o.is_ms_shipped = 0 AND CHARINDEX(${literal}, m.definition) > 0
+        WHERE o.is_ms_shipped = 0 AND o.type IN ('P','V','TR','FN','IF','TF')
+          AND CHARINDEX(${literal}, m.definition) > 0
         ORDER BY s.name, o.name`);
       if (id !== generation.current) return;
       if (!result.succeeded) throw new Error(result.message);
