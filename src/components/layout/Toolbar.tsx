@@ -17,6 +17,7 @@ import { Button } from "../ui/button";
 import { useStudioStore } from "../../store/studio-store";
 
 import { McpApproval } from "./McpApproval";
+import { SqlAgent } from "./SqlAgent";
 import { ExtendedEvents } from "./ExtendedEvents";
 import { ActivityMonitor } from "./ActivityMonitor";
 import { SchemaComparison } from "./SchemaComparison";
@@ -116,6 +117,7 @@ export function Toolbar() {
       <SchemaComparison />
       <ActivityMonitor />
       <ExtendedEvents />
+      <SqlAgent />
       <StudioOptions />
       <Button className="shrink-0" onClick={toggleTheme} aria-label="Temayı değiştir">
         {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />} Tema
