@@ -10,6 +10,7 @@ export function SchemaComparison() {
   const theme = useStudioStore((state) => state.theme);
   const [files, setFiles] = useState<{ source?: { name: string; sql: string }; target?: { name: string; sql: string } }>({});
   const [open, setOpen] = useState(false);
+  const [ignoreTrimWhitespace, setIgnoreTrimWhitespace] = useState(false);
   const [error, setError] = useState("");
   const revisions = useRef({ source: 0, target: 0 });
 
@@ -45,10 +46,14 @@ export function SchemaComparison() {
           }} />
         </label>)}
       </div>
+      <label className="my-2 flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={ignoreTrimWhitespace} onChange={(event) => setIgnoreTrimWhitespace(event.currentTarget.checked)} />
+        Girinti ve satır sonu boşluklarını yok say
+      </label>
       {error && <p role="alert" className="mb-3 text-sm text-red-500">{error}</p>}
       {open && files.source && files.target && <DiffEditor height="65vh" language="sql"
         original={files.source.sql} modified={files.target.sql} theme={theme === "dark" ? "vs-dark" : "vs"}
-        options={{ readOnly: true, originalEditable: false, renderSideBySide: true, automaticLayout: true, ignoreTrimWhitespace: false }} />}
+        options={{ readOnly: true, originalEditable: false, renderSideBySide: true, automaticLayout: true, ignoreTrimWhitespace }} />}
     </dialog>
   </>;
 }
