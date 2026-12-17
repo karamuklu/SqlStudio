@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { type ColumnDef, type ColumnFiltersState, type ColumnOrderState, type VisibilityState, flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
 import { ArrowDownToLine, Braces, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, ChevronsUpDown, Filter, GripVertical, LoaderCircle } from "lucide-react";
@@ -14,10 +15,13 @@ import type { QueryExecutionResult, QueryResultSet, SqlValue } from "../../types
 const numberFormat = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 12 });
 const pageSize = 250;
 
-function ResultTable({ result, source, search }: { result: QueryResultSet; source: ReturnType<typeof getGridSource>; search: string }) {
+function ResultTable({ result, source, search, controls }: { result: QueryResultSet; source: ReturnType<typeof getGridSource>; search: string; controls: HTMLDivElement | null }) {
   const fontSize = useStudioStore((state) => state.gridFontSize);
   const [rows, setRows] = useState(result.rows);
   const [page, setPage] = useState(0);
+  const [showAll, setShowAll] = useState(true);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(320);
   const [selected, setSelected] = useState<number>();
   const [selection, setSelection] = useState<{ kind: "all" } | { kind: "rows"; anchor: number; rows: ReadonlySet<number> } | { kind: "cell"; row: number; column: number }>();
   const [filter, setFilter] = useState<{ id: string; anchor: HTMLButtonElement }>();
@@ -25,6 +29,13 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
   const [feedback, setFeedback] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const observer = new ResizeObserver(() => setViewportHeight(grid.clientHeight));
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     if (!menu) return;
     menuRef.current?.querySelector("button")?.focus();
@@ -128,8 +139,17 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
   const displayedRows = table.getRowModel().rows;
   const pageCount = Math.max(1, Math.ceil(displayedRows.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);
-  const pageStart = currentPage * pageSize;
-  const pageRows = displayedRows.slice(pageStart, pageStart + pageSize);
+  const pageStart = showAll ? 0 : currentPage * pageSize;
+  const pageEnd = showAll ? displayedRows.length : Math.min(pageStart + pageSize, displayedRows.length);
+  const rowHeight = fontSize + 12;
+  const overscan = 8;
+  const start = Math.min(Math.max(0, pageEnd - pageStart - 1), Math.max(0, Math.floor(scrollTop / rowHeight) - overscan));
+  const end = Math.min(pageEnd - pageStart, start + Math.ceil(viewportHeight / rowHeight) + overscan * 2);
+  const pageRows = displayedRows.slice(pageStart + start, pageStart + end);
+  useEffect(() => {
+    if (gridRef.current) gridRef.current.scrollTop = 0;
+    setScrollTop(0);
+  }, [currentPage, showAll, columnFilters, searchTerm]);
   const selectedColumn = selected === undefined ? undefined : table.getColumn("column-" + selected);
   const selectedIndex = selectedColumn?.getIsVisible() ? selected : undefined;
   let sum = 0;
@@ -257,7 +277,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
     <button type="button" onClick={() => save("excel")} className="export-button" title="Excel XML olarak indir"><ArrowDownToLine /> Excel</button>
     <button type="button" onClick={() => save("json")} className="export-button"><Braces /> JSON</button>
     </div>
-    <div ref={gridRef} className="min-h-0 w-full min-w-0 flex-1 overflow-x-scroll overflow-y-auto" tabIndex={0} role="region" aria-label="Sorgu sonuç tablosu"
+    <div ref={gridRef} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)} className="min-h-0 w-full min-w-0 flex-1 overflow-x-scroll overflow-y-auto" tabIndex={0} role="region" aria-label="Sorgu sonuç tablosu"
       onKeyDown={(event) => {
         if (event.target instanceof HTMLInputElement || !(event.ctrlKey || event.metaKey)) return;
         const key = event.key.toLowerCase();
@@ -383,10 +403,11 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
           })}
         </tr>)}
       </thead>
-      <tbody>
+      <tbody style={{ lineHeight: `${rowHeight - 1}px` }}>
+        {start > 0 && <tr aria-hidden="true"><td colSpan={visibleColumns.length + 1} style={{ height: start * rowHeight }} className="p-0" /></tr>}
         {pageRows.map((row, index) => <tr key={row.id} data-result-row={row.index} className="bg-background hover:bg-accent/10">
           <td className={cn("sticky left-0 z-[1] border-b border-r border-border/50 bg-panel text-center text-muted", rowSelected(row.index) && "bg-accent/20")}>
-            <button type="button" className="w-full py-1" aria-label={`${pageStart + index + 1}. satırı seç`} aria-pressed={rowSelected(row.index)} onClick={(event) => selectRow(row.index, event.shiftKey)}>{pageStart + index + 1}</button>
+            <button type="button" className="block w-full" aria-label={`${pageStart + start + index + 1}. satırı seç`} aria-pressed={rowSelected(row.index)} onClick={(event) => selectRow(row.index, event.shiftKey)}>{pageStart + start + index + 1}</button>
           </td>
           {row.getVisibleCells().map((cell) => {
             const column = Number(cell.column.id.slice("column-".length));
@@ -409,7 +430,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
                   }
                   if (event.key === "Escape") setEdit(undefined);
                 }}
-                className="w-full bg-background px-2 py-1.5 outline outline-1 outline-accent" />
+                className="w-full bg-background px-2 outline outline-1 outline-accent" />
                 : <button type="button" onClick={() => selectCell(row.index, column)}
                   onDoubleClick={() => {
                     if (savingRow !== row.index) setEdit({ row: row.index, column, text: String(value ?? "") });
@@ -420,12 +441,13 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
                     event.preventDefault();
                     setEdit({ row: row.index, column, text: String(value ?? "") });
                   }}
-                  className={cn("block w-full truncate px-2 py-0.5", typeof value === "number" ? "text-right tabular-nums" : "text-left")} title={value === null ? "NULL" : String(value)}>
+                  className={cn("block w-full truncate px-2", typeof value === "number" ? "text-right tabular-nums" : "text-left")} title={value === null ? "NULL" : String(value)}>
                   {value === null ? <span className="italic text-muted">NULL</span> : String(value)}
                 </button>}
             </td>;
           })}
         </tr>)}
+        {pageStart + end < pageEnd && <tr aria-hidden="true"><td colSpan={visibleColumns.length + 1} style={{ height: (pageEnd - pageStart - end) * rowHeight }} className="p-0" /></tr>}
       </tbody>
     </table>
     </div>
@@ -453,11 +475,20 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
       <button type="button" className="rounded p-1 hover:bg-accent/10" aria-label="Sonuçları sağa kaydır" title="Sağa kaydır"
         onClick={() => gridRef.current?.scrollBy({ left: gridRef.current.clientWidth * 0.75, behavior: "smooth" })}><ChevronRight className="h-4 w-4" /></button>
     </div>
-    {pageCount > 1 && <nav aria-label="Sonuç sayfaları" className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-1 text-xs">
-      <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="text-accent disabled:opacity-40">Önceki</button>
-      <span>{currentPage + 1}/{pageCount} · {numberFormat.format(displayedRows.length)} satır</span>
-      <button type="button" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)} className="text-accent disabled:opacity-40">Sonraki</button>
-    </nav>}
+    {controls && createPortal(
+      <nav aria-label="Sonuç sayfaları" className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs">
+        <select aria-label="Satır görünümü" value={showAll ? "all" : "paged"}
+          onChange={(event) => { setShowAll(event.target.value === "all"); setPage(0); }}
+          className="rounded border border-border bg-background px-1 py-0.5">
+          <option value="all">Tümünü göster</option>
+          <option value="paged">{pageSize} satır / sayfa</option>
+        </select>
+        {!showAll && <button type="button" aria-label="Önceki sayfa" disabled={!currentPage}
+          onClick={() => setPage(currentPage - 1)} className="text-accent disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button>}
+        <span>{!showAll && `${currentPage + 1}/${pageCount} · `}{numberFormat.format(displayedRows.length)} satır</span>
+        {!showAll && <button type="button" aria-label="Sonraki sayfa" disabled={currentPage + 1 === pageCount}
+          onClick={() => setPage(currentPage + 1)} className="text-accent disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>}
+      </nav>, controls)}
     <div className="shrink-0 border-t border-border px-3 py-1 text-xs text-muted" aria-live="polite">
       {selectedIndex === undefined ? "Toplam için bir sütun seçin. Düzenlemek için çift tıklayın." :
         (result.columns[selectedIndex] || "Sütun " + (selectedIndex + 1)) + (numericCount ? " · Toplam: " + numberFormat.format(sum) + " · " + numericCount + " sayısal değer" : " · Sayısal değer yok")}
@@ -470,7 +501,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
   </div>;
 }
 
-function ResultGrids({ result, search }: { result: QueryExecutionResult; search: string }) {
+function ResultGrids({ result, search, controls }: { result: QueryExecutionResult; search: string; controls: HTMLDivElement | null }) {
   const [active, setActive] = useState(0);
   const [visited, setVisited] = useState([0]);
   return <>
@@ -484,7 +515,7 @@ function ResultGrids({ result, search }: { result: QueryExecutionResult; search:
     </nav>}
     {!result.resultSets.length && <div className="flex flex-1 items-center justify-center text-xs text-muted">Sonuç döndüren bir sorgu çalıştırın.</div>}
     {visited.map((index) => result.resultSets[index] && <div key={index} className={cn("min-h-0 min-w-0 flex-1 flex-col", active === index ? "flex" : "hidden")}>
-      <ResultTable result={result.resultSets[index]} source={getGridSource(result)} search={search} />
+      <ResultTable result={result.resultSets[index]} source={getGridSource(result)} search={search} controls={active === index ? controls : null} />
     </div>)}
   </>;
 }
@@ -498,10 +529,11 @@ export function ResultsPanel() {
   const running = useStudioStore((state) => state.queryRunning);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
+  const [controls, setControls] = useState<HTMLDivElement | null>(null);
   return <section className="flex min-h-0 min-w-0 flex-col border-t border-border bg-panel">
-    <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav>{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="min-w-0 flex-1" />{activeTab === "results" && result.resultSets.length > 0 && <input type="search" aria-label="Sonuçlarda ara" placeholder="Sonuçlarda ara…" value={search} onChange={(event) => setSearch(event.target.value)} className="mr-2 w-40 min-w-0 shrink rounded border border-border bg-background px-2 py-1 text-xs" />}</div>
+    <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav><div ref={setControls} className="ml-3" />{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="min-w-0 flex-1" />{activeTab === "results" && result.resultSets.length > 0 && <input type="search" aria-label="Sonuçlarda ara" placeholder="Sonuçlarda ara…" value={search} onChange={(event) => setSearch(event.target.value)} className="mr-2 w-40 min-w-0 shrink rounded border border-border bg-background px-2 py-1 text-xs" />}</div>
     <div hidden={activeTab !== "results"} className={cn("min-h-0 min-w-0 flex-1 flex-col", activeTab === "results" && "flex")}>
-      <ResultGrids key={lastResult.version} result={result} search={deferredSearch} />
+      <ResultGrids key={lastResult.version} result={result} search={deferredSearch} controls={activeTab === "results" ? controls : null} />
     </div>
     {activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}</div> : activeTab === "plan" ? <ExecutionPlan /> : null}
   </section>;

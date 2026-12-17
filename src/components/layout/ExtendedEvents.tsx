@@ -28,6 +28,7 @@ export function ExtendedEvents() {
   const database = useStudioStore((state) => state.activeDatabase);
   const [snapshot, setSnapshot] = useState<{ connection: typeof connection; database: string; rows?: SqlValue[][]; error?: string }>();
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
 
   async function refresh() {
     if (!connection || !database) return;
@@ -48,6 +49,10 @@ export function ExtendedEvents() {
 
   const current = snapshot?.connection === connection && snapshot?.database === database ? snapshot : undefined;
 
+  const term = search.trim().toLowerCase();
+  const visibleRows = current?.rows?.filter(([session, , event]) =>
+    String(session).toLowerCase().includes(term) || String(event).toLowerCase().includes(term));
+
   return <>
     <Button className="shrink-0" disabled={!connection} title="Extended Events" onClick={() => {
       dialog.current?.showModal();
@@ -63,15 +68,18 @@ export function ExtendedEvents() {
         <Button variant="outline" onClick={() => dialog.current?.close()}>Kapat</Button>
       </header>
       <p className="my-3 text-xs text-muted">Etkin ring buffer oturumlarından son 200 olay.</p>
+      <input type="search" aria-label="Olayları filtrele" placeholder="Oturum veya olay adı" value={search}
+        onChange={(event) => setSearch(event.currentTarget.value)} className="mb-2 w-full rounded border border-border bg-background px-2 py-1 text-xs" />
       {busy && <p role="status" className="text-xs text-muted">Olaylar okunuyor…</p>}
       {current?.error && <p role="alert" className="text-sm text-red-500">{current.error}</p>}
       {current?.rows?.length === 0 && <p className="text-sm text-muted">Görünür olay yok.</p>}
-      {!!current?.rows?.length && <div className="max-h-[55vh] overflow-auto rounded border border-border bg-background">
+      {!!current?.rows?.length && !visibleRows?.length && <p className="text-sm text-muted">Eşleşen olay yok.</p>}
+      {!!visibleRows?.length && <div className="max-h-[55vh] overflow-auto rounded border border-border bg-background">
         <table className="w-full text-left text-xs">
           <thead className="sticky top-0 bg-panel"><tr>
             {["Oturum", "Zaman (UTC)", "Olay"].map((name) => <th key={name} scope="col" className="border-b border-border px-3 py-2">{name}</th>)}
           </tr></thead>
-          <tbody>{current.rows.map((row, index) => <tr key={index} className="border-b border-border/50 hover:bg-elevated">
+          <tbody>{visibleRows.map((row, index) => <tr key={index} className="border-b border-border/50 hover:bg-elevated">
             {row.map((cell, column) => <td key={column} className="px-3 py-1.5 tabular-nums">{cell ?? "—"}</td>)}
           </tr>)}</tbody>
         </table>

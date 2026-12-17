@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.44] - 2026-12-17
+
+- Show all returned grid rows by default with virtual scrolling and put pagination in the results toolbar.
+- List recent Extended Events ring buffer events and SQL Agent job outcomes.
+
 ## [0.2.43] - 2026-12-17
 
 - Keep result row numbers visible and fit columns to page contents.
