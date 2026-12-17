@@ -288,7 +288,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
       </colgroup>
       <thead className="sticky top-0 z-10 bg-elevated">
         {table.getHeaderGroups().map((group) => <tr key={group.id}>
-          <th className="w-9 border-b border-r border-border/40"><button type="button" className={cn("block h-7 w-full hover:bg-accent/10", selection?.kind === "all" && "bg-accent/20")} aria-label="Tüm satır ve sütunları seç" aria-pressed={selection?.kind === "all"} onClick={selectAll} /></th>
+          <th className="sticky left-0 z-20 w-9 border-b border-r border-border/40 bg-elevated"><button type="button" className={cn("block h-7 w-full hover:bg-accent/10", selection?.kind === "all" && "bg-accent/20")} aria-label="Tüm satır ve sütunları seç" aria-pressed={selection?.kind === "all"} onClick={selectAll} /></th>
           {group.headers.map((header) => {
             const column = header.column;
             const label = String(column.columnDef.header);
@@ -355,11 +355,24 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
                   column.setFilterValue(value);
                   setPage(0);
                 }} />}
-              <button type="button" aria-label={label + " sütun genişliğini değiştir"} title="Sürükleyerek sütun genişliğini değiştir"
+              <button type="button" aria-label={label + " sütun genişliğini değiştir"} title="Sütunu boyutlandır · Çift tıkla: içeriğe sığdır"
                 className={cn("absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none hover:bg-accent/40 focus-visible:bg-accent/40",
                   column.getIsResizing() && "bg-accent")}
                 onMouseDown={header.getResizeHandler()} onTouchStart={header.getResizeHandler()}
-                onDoubleClick={() => column.resetSize()}
+                onDoubleClick={(event) => {
+                  const canvas = document.createElement("canvas").getContext("2d");
+                  const header = event.currentTarget.closest("th");
+                  if (!canvas || !header) return;
+                  const font = window.getComputedStyle(header);
+                  canvas.font = font.fontSize + " " + font.fontFamily;
+                  const measure = (text: string) => canvas.measureText(text.slice(0, 240)).width;
+                  const longestCell = pageRows.reduce((width, row) => {
+                    const text = String(row.getValue(column.id) ?? "NULL");
+                    return Math.max(width, measure(text));
+                  }, 0);
+                  const width = Math.ceil(Math.max(measure(label) + 84, measure(dataType ?? "") + 84, longestCell + 20));
+                  table.setColumnSizing((sizes) => ({ ...sizes, [column.id]: Math.min(640, width) }));
+                }}
                 onKeyDown={(event) => {
                   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
                   event.preventDefault();
@@ -372,7 +385,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
       </thead>
       <tbody>
         {pageRows.map((row, index) => <tr key={row.id} data-result-row={row.index} className="bg-background hover:bg-accent/10">
-          <td className={cn("border-b border-border/50 text-center text-muted", rowSelected(row.index) && "bg-accent/20")}>
+          <td className={cn("sticky left-0 z-[1] border-b border-r border-border/50 bg-panel text-center text-muted", rowSelected(row.index) && "bg-accent/20")}>
             <button type="button" className="w-full py-1" aria-label={`${pageStart + index + 1}. satırı seç`} aria-pressed={rowSelected(row.index)} onClick={(event) => selectRow(row.index, event.shiftKey)}>{pageStart + index + 1}</button>
           </td>
           {row.getVisibleCells().map((cell) => {
@@ -407,7 +420,7 @@ function ResultTable({ result, source, search }: { result: QueryResultSet; sourc
                     event.preventDefault();
                     setEdit({ row: row.index, column, text: String(value ?? "") });
                   }}
-                  className="block w-full truncate px-2 py-0.5 text-left" title={value === null ? "NULL" : String(value)}>
+                  className={cn("block w-full truncate px-2 py-0.5", typeof value === "number" ? "text-right tabular-nums" : "text-left")} title={value === null ? "NULL" : String(value)}>
                   {value === null ? <span className="italic text-muted">NULL</span> : String(value)}
                 </button>}
             </td>;
