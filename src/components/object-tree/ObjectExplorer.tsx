@@ -20,6 +20,7 @@ import {
 import { objectChildrenKey, useStudioStore } from "../../store/studio-store";
 import type { DatabaseObject, DatabaseObjectKind } from "../../types/connections";
 import { ObjectDependencies } from "./ObjectDependencies";
+import { SecurityExplorer } from "./SecurityExplorer";
 import { TableDesigner } from "./TableDesigner";
 import { DefinitionSearch } from "./DefinitionSearch";
 import { cn } from "../../lib/cn";
@@ -235,7 +236,7 @@ function ConnectionExplorer() {
             {databasesOpen && <ul>{visibleDatabases.map((database) => <DatabaseNode key={database} database={database} active={database === activeDatabase} />)}
               {!visibleDatabases.length && <li className="py-1 pl-9 text-muted"><button type="button" onClick={() => setPickerOpen(true)}>Veritabanı seç</button></li>}
             </ul>}
-          </li></ul>}
+          </li><SecurityExplorer /></ul>}
         </li>
       </ul>}
     </div>
