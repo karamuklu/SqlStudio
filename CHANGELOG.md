@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.47] - 2026-12-19
+
+- Validate nested SELECT aliases with correlated scope and alias shadowing.
+- Show SQL Agent job schedules and next scheduled run.
+
 ## [0.2.46] - 2026-12-19
 
 - Show live errors for unknown aliases and columns in flat SELECT statements.
