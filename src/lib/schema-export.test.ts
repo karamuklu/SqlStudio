@@ -14,10 +14,11 @@ describe("schema export", () => {
     sets[1].rows.push(["dbo", "Çalışanlar", "CREATE TABLE [dbo].[Çalışanlar] ([Id] int);"]);
     sets[2].columns = ["schema_name", "object_name", "object_type", "missing_reason", "definition"];
     sets[2].rows.push(["dbo", "MyView", "VIEW", null, "CREATE VIEW dbo.MyView AS SELECT 1 AS Id;"], ["dbo", "Secret", "SQL_TRIGGER", "Encrypted", null]);
-    vi.spyOn(connectionApi, "execute").mockResolvedValue({ resultSets: sets, succeeded: true, durationMs: 1, message: "" });
+    const execute = vi.spyOn(connectionApi, "execute").mockResolvedValue({ resultSets: sets, succeeded: true, durationMs: 1, message: "" });
 
     const result = await exportSchema({ profile: { name: "Local SQL" } } as ConnectionRequest, "İş Yönetimi");
     expect(result.filename).toBe("İş_Yönetimi-schema.sql");
+    expect(execute.mock.calls[0][0].profile.queryTimeoutSeconds).toBe(180);
     expect(result.files.map(({ folder, name }) => [folder, name])).toEqual([
       ["Tables", "dbo.Çalışanlar.sql"], ["Views", "dbo.MyView.sql"], ["Triggers", "dbo.Secret.sql"],
     ]);
@@ -60,4 +61,21 @@ it("produces safe human-readable path segments and keeps missing files in the ma
   expect(safeDumpSegment("CON.name")).toBe("_CON.name");
   expect(safeDumpSegment("../a\\b")).toBe("_a_b");
   expect(new TextEncoder().encode(safeDumpSegment("Ü".repeat(200), 70)).length).toBeLessThanOrEqual(70);
+});
+
+it("uploads large inventories in multiple trees before publishing a single commit", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ private: true, visibility: "private", default_branch: "main" }))
+    .mockResolvedValueOnce(Response.json({ object: { sha: "parent" } }))
+    .mockResolvedValueOnce(Response.json({ tree: { sha: "base" } }))
+    .mockResolvedValueOnce(Response.json({ sha: "first" }))
+    .mockResolvedValueOnce(Response.json({ sha: "second" }))
+    .mockResolvedValueOnce(Response.json({ sha: "commit" }))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal("fetch", fetch);
+  await uploadSchema("owner/repo", "token", Array.from({ length: 1001 }, (_, index) => ({ folder: "Tables", name: "dbo.T" + index + ".sql", sql: "SELECT 1;" })));
+  expect(JSON.parse(fetch.mock.calls[3][1].body).tree).toHaveLength(1000);
+  expect(JSON.parse(fetch.mock.calls[4][1].body)).toMatchObject({ base_tree: "first" });
+  expect(JSON.parse(fetch.mock.calls[5][1].body)).toMatchObject({ tree: "second", parents: ["parent"] });
+  expect(JSON.parse(fetch.mock.calls[6][1].body)).toEqual({ sha: "commit", force: false });
+  vi.unstubAllGlobals();
 });
