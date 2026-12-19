@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.46] - 2026-12-19
+
+- Show live errors for unknown aliases and columns in flat SELECT statements.
+- Browse SQL Agent run history and job step definitions.
+
 ## [0.2.45] - 2026-12-17
 
 - Preview individual schema scripts and export grouped folders locally or to a private GitHub repository.
