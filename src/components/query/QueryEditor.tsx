@@ -1,8 +1,8 @@
 import { useRef } from "react";
 import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
-import { automaticTableAlias, canAppendNoLock, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, sqlParameterTarget, sqlStatementAt, tableAliasSuffix } from "../../lib/sql-language";
+import { automaticTableAlias, canAppendNoLock, configureSqlMetadata, definitionTargetAtOffset, registerSqlCompletionProvider, registerSqlParameterHints, resolveCompletionColumns, sqlParameterTarget, sqlStatementAt, tableAliasSuffix } from "../../lib/sql-language";
 import { toSqlInList } from "../../lib/sql-in-list";
-import { sqlDiagnostics } from "../../lib/sql-diagnostics";
+import { sqlDiagnostics, sqlNameDiagnostics } from "../../lib/sql-diagnostics";
 import { saveQueryVersion } from "../../lib/query-history";
 import { attachColumnPicker } from "./ColumnPicker";
 import { connectionApi } from "../../lib/connection-api";
@@ -144,22 +144,45 @@ export function QueryEditor() {
     editor.onDidDispose(unsubscribeMinimap);
     updateMinimap();
     let validationTimer: number | undefined;
+    let validationRevision = 0;
     const validate = () => {
+      const revision = ++validationRevision;
       window.clearTimeout(validationTimer);
+      const model = editor.getModel();
+      if (!model) return;
+      monaco.editor.setModelMarkers(model, "sqlstudio-names", []);
+      const markers = (issues: ReturnType<typeof sqlDiagnostics>) => issues.map((issue) => {
+        const start = model.getPositionAt(issue.offset);
+        const end = model.getPositionAt(issue.offset + issue.length);
+        return { message: issue.message, severity: monaco.MarkerSeverity.Error,
+          startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column };
+      });
       validationTimer = window.setTimeout(() => {
-        const model = editor.getModel();
-        if (!model) return;
-        monaco.editor.setModelMarkers(model, "sqlstudio-syntax", sqlDiagnostics(model.getValue()).map((issue) => {
-          const start = model.getPositionAt(issue.offset);
-          const end = model.getPositionAt(issue.offset + issue.length);
-          return { message: issue.message, severity: monaco.MarkerSeverity.Error,
-            startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column };
-        }));
+        const version = model.getVersionId();
+        const sql = model.getValue();
+        monaco.editor.setModelMarkers(model, "sqlstudio-syntax", markers(sqlDiagnostics(sql)));
+        void sqlNameDiagnostics(sql, async (statement, alias) => {
+          if (revision !== validationRevision) return [];
+          return (await resolveCompletionColumns(statement, alias)).columns;
+        }).then((issues) => {
+          if (revision !== validationRevision || model.isDisposed() || editor.getModel() !== model || model.getVersionId() !== version) return;
+          monaco.editor.setModelMarkers(model, "sqlstudio-names", markers(issues));
+        }).catch(() => { /* unavailable metadata should not mark valid SQL */ });
       }, 350);
     };
     editor.onDidChangeModelContent(validate);
     editor.onDidChangeModel(validate);
-    editor.onDidDispose(() => window.clearTimeout(validationTimer));
+    const unsubscribeValidation = useStudioStore.subscribe((state, previous) => {
+      if (state.activeConnectionRequest !== previous.activeConnectionRequest
+        || state.activeDatabase !== previous.activeDatabase
+        || state.databaseObjects[state.activeDatabase] !== previous.databaseObjects[state.activeDatabase]
+        || state.objectChildren !== previous.objectChildren) validate();
+    });
+    editor.onDidDispose(() => {
+      validationRevision++;
+      window.clearTimeout(validationTimer);
+      unsubscribeValidation();
+    });
     validate();
     editor.addAction({
       id: "sqlstudio.format-sql",

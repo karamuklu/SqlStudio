@@ -16,17 +16,31 @@ OUTER APPLY (
 ) AS h
 ORDER BY j.name, j.job_id
 `;
-function historySql(jobId: string) {
+function jobPredicate(jobId: string) {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(jobId)) {
     throw new Error("Geçersiz SQL Agent iş kimliği.");
   }
+  return "j.job_id = CONVERT(uniqueidentifier, '" + jobId + "')";
+}
+
+function historySql(jobId: string) {
   return `
 SELECT TOP (50) h.instance_id, h.run_date, h.run_time, h.run_status, h.run_duration,
        CONVERT(nvarchar(4000), h.message)
 FROM dbo.sysjobhistory AS h
 JOIN dbo.sysjobs_view AS j ON j.job_id = h.job_id
-WHERE j.job_id = CONVERT(uniqueidentifier, '${jobId}') AND h.step_id = 0
+WHERE ${jobPredicate(jobId)} AND h.step_id = 0
 ORDER BY h.instance_id DESC
+`;
+}
+
+function stepsSql(jobId: string) {
+  return `
+SELECT s.step_id, s.step_name, s.subsystem, s.database_name, s.command, s.retry_attempts, s.retry_interval
+FROM dbo.sysjobsteps AS s
+JOIN dbo.sysjobs_view AS j ON j.job_id = s.job_id
+WHERE ${jobPredicate(jobId)}
+ORDER BY s.step_id
 `;
 }
 
@@ -45,26 +59,47 @@ export function SqlAgent() {
   const [snapshot, setSnapshot] = useState<{ connection: typeof connection; rows?: SqlValue[][]; error?: string }>();
   const [busy, setBusy] = useState(false);
   const historyRevision = useRef(0);
-  const [history, setHistory] = useState<{ connection: typeof connection; name: string; rows?: SqlValue[][]; error?: string }>();
+  const [history, setHistory] = useState<{ connection: typeof connection; name: string; jobId: string; rows?: SqlValue[][]; error?: string }>();
+  const [steps, setSteps] = useState<{ connection: typeof connection; jobId: string; rows?: SqlValue[][]; error?: string }>();
+  const stepsRevision = useRef(0);
+  const [detailTab, setDetailTab] = useState<"history" | "steps">("history");
 
   async function loadHistory(jobId: string, name: string) {
     if (!connection) return;
     const id = ++historyRevision.current;
-    setHistory({ connection, name });
+    stepsRevision.current++;
+    setSteps(undefined);
+    setDetailTab("history");
+    setHistory({ connection, name, jobId });
     try {
       const result = await connectionApi.execute(connection, "msdb", historySql(jobId));
       if (!result.succeeded) throw new Error(result.message);
-      if (id === historyRevision.current) setHistory({ connection, name, rows: result.resultSets[0]?.rows ?? [] });
+      if (id === historyRevision.current) setHistory({ connection, name, jobId, rows: result.resultSets[0]?.rows ?? [] });
     } catch (error) {
-      if (id === historyRevision.current) setHistory({ connection, name, error: String(error) });
+      if (id === historyRevision.current) setHistory({ connection, name, jobId, error: String(error) });
     }
   }
 
+
+  async function loadSteps(jobId: string) {
+    if (!connection) return;
+    const id = ++stepsRevision.current;
+    setSteps({ connection, jobId });
+    try {
+      const result = await connectionApi.execute(connection, "msdb", stepsSql(jobId));
+      if (!result.succeeded) throw new Error(result.message);
+      if (id === stepsRevision.current) setSteps({ connection, jobId, rows: result.resultSets[0]?.rows ?? [] });
+    } catch (error) {
+      if (id === stepsRevision.current) setSteps({ connection, jobId, error: String(error) });
+    }
+  }
 
   async function refresh() {
     if (!connection) return;
     const id = ++revision.current;
     historyRevision.current++;
+    stepsRevision.current++;
+    setSteps(undefined);
     setHistory(undefined);
     setBusy(true);
     setSnapshot(undefined);
@@ -82,12 +117,13 @@ export function SqlAgent() {
 
   const current = snapshot?.connection === connection ? snapshot : undefined;
   const currentHistory = history?.connection === connection ? history : undefined;
+  const currentSteps = steps?.connection === connection && steps?.jobId === currentHistory?.jobId ? steps : undefined;
   return <>
     <Button className="shrink-0" disabled={!connection} title="SQL Server Agent" onClick={() => {
       dialog.current?.showModal();
       void refresh();
     }}><CalendarClock className="h-3.5 w-3.5" /> SQL Agent</Button>
-    <dialog ref={dialog} aria-labelledby="sql-agent-title" onClose={() => { revision.current++; historyRevision.current++; setHistory(undefined); setSnapshot(undefined); setBusy(false); }}
+    <dialog ref={dialog} aria-labelledby="sql-agent-title" onClose={() => { revision.current++; historyRevision.current++; stepsRevision.current++; setSteps(undefined); setHistory(undefined); setSnapshot(undefined); setBusy(false); }}
       className="w-[56rem] max-w-[95vw] max-h-[90vh] overflow-auto rounded-lg border border-border bg-panel p-4 text-foreground backdrop:bg-black/50">
       <header className="flex flex-wrap items-center gap-3">
         <h2 id="sql-agent-title" className="font-semibold">SQL Server Agent</h2>
@@ -114,7 +150,15 @@ export function SqlAgent() {
         </table>
       </div>}
       {currentHistory && <section className="mt-4">
-        <h3 className="text-sm font-semibold">{currentHistory.name} · Son 50 çalışma</h3>
+        <h3 className="text-sm font-semibold">{currentHistory.name}</h3>
+        <div className="my-2 flex gap-2" role="group" aria-label="İş ayrıntıları">
+          <Button variant={detailTab === "history" ? "default" : "outline"} onClick={() => setDetailTab("history")}>Son 50 çalışma</Button>
+          <Button variant={detailTab === "steps" ? "default" : "outline"} onClick={() => {
+            setDetailTab("steps");
+            if (!currentSteps || currentSteps.error) void loadSteps(currentHistory.jobId);
+          }}>İş adımları</Button>
+        </div>
+        {detailTab === "history" && <>
         {currentHistory.error && <p role="alert" className="mt-2 text-xs text-red-500">{currentHistory.error}</p>}
         {!currentHistory.error && !currentHistory.rows && <p role="status" className="mt-2 text-xs text-muted">Geçmiş okunuyor…</p>}
         {currentHistory.rows?.length === 0 && <p className="mt-2 text-xs text-muted">Çalışma kaydı bulunamadı.</p>}
@@ -133,6 +177,20 @@ export function SqlAgent() {
             })}</tbody>
           </table>
         </div>}
+        </>}
+        {detailTab === "steps" && <>
+          {currentSteps?.error && <p role="alert" className="mt-2 text-xs text-red-500">{currentSteps.error}</p>}
+          {!currentSteps?.error && !currentSteps?.rows && <p role="status" className="mt-2 text-xs text-muted">Adımlar okunuyor…</p>}
+          {currentSteps?.rows?.length === 0 && <p className="mt-2 text-xs text-muted">İş adımı bulunamadı.</p>}
+          {!!currentSteps?.rows?.length && <div className="space-y-2 max-h-[32vh] overflow-auto">
+            {currentSteps.rows.map(([id, name, subsystem, database, command, retries, interval]) =>
+              <details key={String(id)} className="rounded border border-border p-2 text-xs">
+                <summary className="cursor-pointer font-medium">{id}. {name} · {subsystem}{database ? " · " + database : ""}</summary>
+                <p className="mt-2 text-muted">Yeniden deneme: {retries} · Aralık: {interval} dk</p>
+                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap bg-background p-2 font-mono">{command}</pre>
+              </details>)}
+          </div>}
+        </>}
       </section>}
     </dialog>
   </>;
