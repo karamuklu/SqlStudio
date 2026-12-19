@@ -1,5 +1,6 @@
+import type { Monaco } from "@monaco-editor/react";
 import { describe, expect, it } from "vitest";
-import { asAlterDefinition, sqlStatementAt, automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, groupByInsertion, matchingJoinColumns, rankSqlCompletions, resolveAliasObject, sqlFunctionCalls } from "./sql-language";
+import { asAlterDefinition, sqlStatementAt, automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, groupByInsertion, matchingJoinColumns, rankSqlCompletions, resolveAliasObject, resolveCompletionColumns, registerSqlCompletionProvider, sqlFunctionCalls } from "./sql-language";
 
 it("selects the current statement and leaves semicolons in literals alone", () => {
   const sql = "SELECT ';' AS Value;\n\nSELECT 2";
@@ -144,4 +145,47 @@ it("matches JOIN columns by name and keeps server spelling", () => {
   expect(matchingJoinColumns(["ISLEM_ID", "DESCRIPTION"], ["islem_id", "STATUS"])).toEqual([
     { left: "ISLEM_ID", right: "islem_id" },
   ]);
+});
+
+it("completes fields of a derived table at an outer alias access", async () => {
+  const sql = "SELECT uak. FROM A a JOIN (SELECT SUM(t.Amount) TOTAL, t.ID FROM T t GROUP BY t.ID)UAK ON uak.ID=a.ID";
+  expect((await resolveCompletionColumns(sql, "uak", [], sql.indexOf("uak.") + 4)).columns).toEqual(["TOTAL", "ID"]);
+});
+
+it("completes CTE fields and keeps UNION branch aliases isolated", async () => {
+  const sql = "WITH c AS (SELECT a.ID FROM A a) SELECT x. FROM c x UNION ALL SELECT y.ID FROM c y";
+  expect((await resolveCompletionColumns(sql, "x", [], sql.indexOf("x.") + 2)).columns).toEqual(["ID"]);
+  expect((await resolveCompletionColumns(sql, "x", [], sql.indexOf("y.ID") + 2)).columns).toEqual([]);
+});
+
+it("expands qualified wildcards through CTEs and derived tables using metadata", async () => {
+  const objects = [{ schema: "dbo", name: "Orders", kind: "table" as const, columns: ["OrderID", "CustomerID"] }];
+  const sql = "WITH c AS (SELECT TOP 100 o.* FROM dbo.Orders o) SELECT d. FROM (SELECT c.* FROM c) d";
+  expect((await resolveCompletionColumns(sql, "d", objects, sql.indexOf("d.") + 2)).columns).toEqual(["OrderID", "CustomerID"]);
+});
+
+it("offers UAK output fields through the actual Monaco completion provider", async () => {
+  type Provider = Parameters<Monaco["languages"]["registerCompletionItemProvider"]>[1];
+  let provider: Provider | undefined;
+  const monaco = { languages: {
+    registerCompletionItemProvider: (_language: string, value: Provider) => {
+      provider = value;
+      return { dispose() {} };
+    },
+    CompletionItemKind: { Field: 4 },
+  } } as unknown as Monaco;
+  registerSqlCompletionProvider(monaco, () => false);
+  const sql = "SELECT t.FISNO, uak. FROM dbo.TBLSIPATRA T JOIN (SELECT SUM(T3.URETILENMIKTAR) URETMIKTAR, T3.ISEMRINO FROM dbo.TBLUAKMAS T3 GROUP BY T3.ISEMRINO)UAK ON T.FISNO=UAK.ISEMRINO";
+  const offset = sql.indexOf("uak.") + 4;
+  const position = { lineNumber: 1, column: offset + 1 };
+  const model = {
+    getValue: () => sql,
+    getValueInRange: () => sql.slice(0, offset),
+    getOffsetAt: () => offset,
+    getWordUntilPosition: () => ({ word: "", startColumn: offset + 1, endColumn: offset + 1 }),
+  };
+  type ProviderArgs = Parameters<Provider["provideCompletionItems"]>;
+  const result = await provider!.provideCompletionItems(model as unknown as ProviderArgs[0], position as ProviderArgs[1],
+    {} as ProviderArgs[2], { isCancellationRequested: false } as ProviderArgs[3]);
+  expect(result?.suggestions.map((item) => item.label)).toEqual(expect.arrayContaining(["URETMIKTAR", "ISEMRINO"]));
 });

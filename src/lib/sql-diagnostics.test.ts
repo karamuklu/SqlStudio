@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { sqlDiagnostics, sqlNameDiagnostics } from "./sql-diagnostics";
+import { sqlDiagnostics, sqlNameDiagnostics, sqlScopedAliases } from "./sql-diagnostics";
 
 it("ignores delimiters in escaped strings, bracketed identifiers and nested comments", () => {
   expect(sqlDiagnostics("SELECT 'a''(', [a]](b] /* /* ) */ ) */ -- (")).toEqual([]);
@@ -56,4 +56,39 @@ it("handles scalar SELECT inside a function and multiple nesting levels", async 
   const sql = "SELECT COALESCE((SELECT (SELECT c.ID FROM C c WHERE c.ID=b.ID AND z.ID=1) FROM B b WHERE b.ID=a.ID), 0) FROM A a";
   const issues = await sqlNameDiagnostics(sql, async () => ["ID"]);
   expect(issues.map((issue) => sql.slice(issue.offset, issue.offset + issue.length))).toEqual(["z.ID"]);
+});
+
+it("returns projected columns for the UAK derived table while typing in the outer SELECT", async () => {
+  const sql = `SELECT t.FISNO SIPARISNO, t.STOK_KODU, T4.STOK_ADI, t.STHAR_GCMIK SIPMIKTAR,
+    t2.ISEMRINO, t2.MIKTAR ISEMRIMIKTAR, uak.URETMIKTAR,
+    ROUND(URETTOPLAMSURE, 2) URETIMSAAT, T.FIRMA_DOVTUT SIPTESLIMMIK,
+    nws.DURUM SEVKIYATDURUMU, uak.
+    --,uak.*
+    FROM dbo.TBLSIPATRA T
+    JOIN dbo.TBLISEMRI T2 ON t.FISNO=t2.SIPARIS_NO AND t.SIRA=t2.SIPKONT AND t.STOK_KODU=t2.STOK_KODU
+    JOIN (
+      SELECT SUM(DATEDIFF(SECOND, BASLANGICTARIH, BITISTARIHSAAT) / 3600.0) URETTOPLAMSURE,
+        SUM(t3.URETILENMIKTAR)URETMIKTAR, T3.ISEMRINO, T3.STOKKODU
+      FROM dbo.TBLUAKMAS T3 GROUP BY T3.ISEMRINO,T3.STOKKODU
+    )UAK ON t2.ISEMRINO=uak.isemrino
+    JOIN dbo.TBLSTSABIT T4 ON T.STOK_KODU=T4.STOK_KODU
+    JOIN dbo.NTS_WM_SEVKPLAN NWS ON t.INCKEYNO=nws.SIPINCKEY
+    WHERE T.FISNO LIKE '%D0000000006200'`;
+  const scope = await sqlScopedAliases(sql, sql.indexOf("uak.\n") + 4);
+  expect(scope?.get("UAK")?.columns).toEqual(["URETTOPLAMSURE", "URETMIKTAR", "ISEMRINO", "STOKKODU"]);
+});
+it("validates aliases per UNION arm and exposes first-arm output names", async () => {
+  const sql = "SELECT u.ID, u.Bad FROM (SELECT a.ID FROM A a UNION ALL SELECT b.OtherID FROM B b WHERE a.ID=1) u";
+  const issues = await sqlNameDiagnostics(sql, async () => []);
+  expect(issues.map(issue => sql.slice(issue.offset, issue.offset + issue.length))).toEqual(["u.Bad", "a.ID"]);
+  expect((await sqlScopedAliases(sql, sql.indexOf("u.ID")))?.get("U")?.columns).toEqual(["ID"]);
+});
+it("checks CTE declarations, explicit output columns, and references from later CTEs", async () => {
+  const sql = "WITH c (ID) AS (SELECT a.ID FROM A a WHERE z.ID=1), d AS (SELECT c.ID FROM c) SELECT d.ID, d.Bad FROM d";
+  const issues = await sqlNameDiagnostics(sql, async () => ["ID"]);
+  expect(issues.map(issue => sql.slice(issue.offset, issue.offset + issue.length))).toEqual(["z.ID", "d.Bad"]);
+});
+it("does not leak aliases between UNION arms", async () => {
+  const sql = "SELECT a.ID FROM A a UNION ALL\n\nSELECT b.ID, a.ID FROM B b";
+  expect((await sqlNameDiagnostics(sql, async () => ["ID"])).map(issue => sql.slice(issue.offset, issue.offset + issue.length))).toEqual(["a.ID"]);
 });

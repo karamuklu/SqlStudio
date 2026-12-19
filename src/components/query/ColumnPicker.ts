@@ -28,7 +28,7 @@ export function attachColumnPicker(editor: monacoEditor.IStandaloneCodeEditor, m
     const originalPrefix = model.getValue().slice(startOffset, offset);
     const version = model.getVersionId();
     const request = generation;
-    const { columns } = await resolveCompletionColumns(statement.sql, alias);
+    const { columns } = await resolveCompletionColumns(model.getValue(), alias, undefined, offset);
     if (!columns.length || request !== generation || editor.getModel() !== model || model.getVersionId() !== version) return;
 
     const node = document.createElement("section");
