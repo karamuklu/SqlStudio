@@ -9,25 +9,25 @@ function dependencySql(schema: string, name: string) {
   const qualified = [schema, name].map((part) => "[" + part.replaceAll("]", "]]") + "]").join(".");
   const object = "OBJECT_ID(N'" + qualified.replaceAll("'", "''") + "')";
   return `
-SELECT DISTINCT d.referenced_server_name AS [Server], d.referenced_database_name AS [Database],
-  COALESCE(d.referenced_schema_name, OBJECT_SCHEMA_NAME(d.referenced_id)) AS [Schema],
-  d.referenced_entity_name AS [Object], d.referenced_class_desc AS [Kind],
+SELECT DISTINCT d.referenced_server_name COLLATE DATABASE_DEFAULT AS [Server], d.referenced_database_name COLLATE DATABASE_DEFAULT AS [Database],
+  COALESCE(d.referenced_schema_name COLLATE DATABASE_DEFAULT, OBJECT_SCHEMA_NAME(d.referenced_id) COLLATE DATABASE_DEFAULT) AS [Schema],
+  d.referenced_entity_name COLLATE DATABASE_DEFAULT AS [Object], d.referenced_class_desc COLLATE DATABASE_DEFAULT AS [Kind],
   CASE WHEN d.referenced_id IS NULL THEN N'Unresolved / external' ELSE N'Resolved' END AS [Status]
 FROM sys.sql_expression_dependencies d
 WHERE d.referencing_id = ${object}
 UNION
-SELECT NULL, NULL, OBJECT_SCHEMA_NAME(f.referenced_object_id), OBJECT_NAME(f.referenced_object_id),
+SELECT NULL, NULL, OBJECT_SCHEMA_NAME(f.referenced_object_id) COLLATE DATABASE_DEFAULT, OBJECT_NAME(f.referenced_object_id) COLLATE DATABASE_DEFAULT,
   N'FOREIGN KEY', N'Resolved'
 FROM sys.foreign_keys f WHERE f.parent_object_id = ${object}
 ORDER BY [Server], [Database], [Schema], [Object];
 
-SELECT DISTINCT NULL AS [Server], NULL AS [Database], OBJECT_SCHEMA_NAME(d.referencing_id) AS [Schema],
-  OBJECT_NAME(d.referencing_id) AS [Object], o.type_desc AS [Kind], N'Resolved' AS [Status]
+SELECT DISTINCT NULL AS [Server], NULL AS [Database], OBJECT_SCHEMA_NAME(d.referencing_id) COLLATE DATABASE_DEFAULT AS [Schema],
+  OBJECT_NAME(d.referencing_id) COLLATE DATABASE_DEFAULT AS [Object], o.type_desc COLLATE DATABASE_DEFAULT AS [Kind], N'Resolved' AS [Status]
 FROM sys.sql_expression_dependencies d
 JOIN sys.objects o ON o.object_id = d.referencing_id
 WHERE d.referenced_id = ${object}
 UNION
-SELECT NULL, NULL, OBJECT_SCHEMA_NAME(f.parent_object_id), OBJECT_NAME(f.parent_object_id),
+SELECT NULL, NULL, OBJECT_SCHEMA_NAME(f.parent_object_id) COLLATE DATABASE_DEFAULT, OBJECT_NAME(f.parent_object_id) COLLATE DATABASE_DEFAULT,
   N'FOREIGN KEY', N'Resolved'
 FROM sys.foreign_keys f WHERE f.referenced_object_id = ${object}
 ORDER BY [Schema], [Object];
