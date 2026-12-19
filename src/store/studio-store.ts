@@ -61,6 +61,7 @@ interface StudioState {
   setResultsHeight: (height: number) => void;
   setActiveQueryTab: (tab: string) => void;
   addQueryTab: () => void;
+  openGeneratedScript: (request: ConnectionRequest, database: string, title: string, sql: string) => boolean;
   closeQueryTab: (id: string) => void;
   updateQueryContent: (id: string, content: string) => void;
   setActiveResultTab: (tab: StudioState["activeResultTab"]) => void;
@@ -160,6 +161,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const id = `query-${state.nextQueryNumber}`;
     return { queryTabs: [...state.queryTabs, { id, title: `Sorgu ${state.nextQueryNumber}.sql`, content: "", dirty: false, database: state.activeConnectionRequest ? state.activeDatabase : undefined, connectionId: state.activeConnectionRequest?.profile.id }], activeQueryTab: id, nextQueryNumber: state.nextQueryNumber + 1 };
   }),
+  openGeneratedScript: (request, database, title, sql) => {
+    if (get().activeConnectionRequest !== request || !database || !sql.trim()) return false;
+    const id = "generated-" + crypto.randomUUID();
+    set((state) => ({
+      queryTabs: [...state.queryTabs, { id, title, content: sql, dirty: false, database, connectionId: request.profile.id }],
+      activeQueryTab: id,
+      activeDatabase: database,
+      editorSelection: undefined,
+      statusMessage: "Değişiklik SQL’i incelemeye açıldı.",
+    }));
+    void get().loadDatabaseObjects(database);
+    return true;
+  },
   closeQueryTab: (id) => {
     const state = get();
     const index = state.queryTabs.findIndex((tab) => tab.id === id);
