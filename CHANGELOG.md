@@ -4,6 +4,12 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.50] - 2026-12-19
+
+- Organize schema dumps by connection, database and snapshot with a configurable root and manifest.
+- Preview and filter missing definitions and open saved folders.
+- Replace STRING_AGG catalog concatenation and include standard table-valued types.
+
 ## [0.2.49] - 2026-12-19
 
 - Prepare SQL Agent job, T-SQL step and daily schedule management scripts for review in the editor.

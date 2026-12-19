@@ -41,6 +41,8 @@ jobs:
         run: cargo test --manifest-path src-tauri/vendor/tiberius-ng/Cargo.toml --lib sqlstudio_cp850_tests
       - name: Test MCP SQL validation
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib mcp::tests
+      - name: Test dump path validation
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib dump_tests
       - name: Build unsigned CI installers
         run: npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - uses: actions/upload-artifact@v4
