@@ -36,7 +36,8 @@ function comment(text: string) {
 }
 
 export async function exportSchema(request: ConnectionRequest, database: string) {
-  const { resultSets, message, succeeded } = await connectionApi.execute(request, database, schemaQuery);
+  const dumpRequest = { ...request, profile: { ...request.profile, queryTimeoutSeconds: Math.max(request.profile.queryTimeoutSeconds || 0, 180) } };
+  const { resultSets, message, succeeded } = await connectionApi.execute(dumpRequest, database, schemaQuery);
   if (resultSets.length !== sections.length || resultSets.some((set) => set.truncated) || !succeeded) {
     throw new Error("Şema eksiksiz okunamadı. " + message);
   }
@@ -116,13 +117,28 @@ export async function uploadSchema(repository: string, token: string, files: Sch
     path: [root, file.folder, file.name].join("/"), mode: "100644", type: "blob", content: file.sql,
   }));
   if (context) tree.push({ path: root + "/manifest.json", mode: "100644", type: "blob", content: context.manifest });
-  const body = { base_tree: base.sha, tree };
-  if (new TextEncoder().encode(JSON.stringify(body)).length > 20 * 1024 * 1024) {
-    throw new Error("Şema 20 MB sınırını aşıyor. Klasörlere kaydedip Git ile aktarın.");
+  const encoder = new TextEncoder();
+  const limit = 8 * 1024 * 1024;
+  let batch: typeof tree = [];
+  let size = 0;
+  let treeSha = base.sha;
+  async function flush() {
+    if (!batch.length) return;
+    const created = await github<{ sha: string }>("/git/trees", "POST", { base_tree: treeSha, tree: batch });
+    treeSha = created.sha;
+    batch = [];
+    size = 0;
   }
-  const createdTree = await github<{ sha: string }>("/git/trees", "POST", body);
+  for (const entry of tree) {
+    const bytes = encoder.encode(JSON.stringify(entry)).length + 1;
+    if (bytes > limit) throw new Error("Bir SQL dosyası aktarım boyutunu aşıyor. Klasörlere kaydedip Git ile aktarın.");
+    if (size + bytes > limit || batch.length >= 1000) await flush();
+    batch.push(entry);
+    size += bytes;
+  }
+  await flush();
   const commit = await github<{ sha: string }>("/git/commits", "POST", {
-    message: "chore: export database schema", tree: createdTree.sha, parents: [object.sha],
+    message: "chore: export database schema", tree: treeSha, parents: [object.sha],
   });
   await github("/git/refs/heads/" + branch, "PATCH", { sha: commit.sha, force: false });
   return root;
