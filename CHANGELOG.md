@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.50] - 2026-12-19
+
+- Browse SQL Server logins, roles, database users, role memberships and explicit permissions in a read-only Security explorer.
+
 ## [0.2.49] - 2026-12-19
 
 - Prepare SQL Agent job, T-SQL step and daily schedule management scripts for review in the editor.
