@@ -3,10 +3,11 @@ import { CalendarClock } from "lucide-react";
 import { connectionApi } from "../../lib/connection-api";
 import { useStudioStore } from "../../store/studio-store";
 import type { SqlValue } from "../../types/connections";
+import { AgentManagement } from "./AgentManagement";
 import { Button } from "../ui/button";
 
 const jobsSql = `
-SELECT TOP (500) CONVERT(nvarchar(36), j.job_id), j.name, j.enabled, h.run_date, h.run_time, h.run_status
+SELECT TOP (500) CONVERT(nvarchar(36), j.job_id), j.name, j.enabled, h.run_date, h.run_time, h.run_status, j.description
 FROM dbo.sysjobs_view AS j
 OUTER APPLY (
     SELECT TOP (1) run_date, run_time, run_status
@@ -157,6 +158,7 @@ export function SqlAgent() {
   const currentDetails = details?.connection === connection && details?.jobId === currentHistory?.jobId ? details : undefined;
   const currentSteps = currentDetails?.kind === "steps" ? currentDetails : undefined;
   const currentSchedules = currentDetails?.kind === "schedules" ? currentDetails : undefined;
+  const selectedRow = current?.rows?.find((row) => String(row[0]) === currentHistory?.jobId);
   return <>
     <Button className="shrink-0" disabled={!connection} title="SQL Server Agent" onClick={() => {
       dialog.current?.showModal();
@@ -188,6 +190,9 @@ export function SqlAgent() {
           </tr>)}</tbody>
         </table>
       </div>}
+      {connection && <AgentManagement key={connection.profile.id + ":" + (currentHistory?.jobId ?? "new")} connection={connection}
+        job={selectedRow ? { id: String(selectedRow[0]), name: String(selectedRow[1]), enabled: Boolean(selectedRow[2]), description: String(selectedRow[6] ?? "") } : undefined}
+        steps={currentSteps?.rows} close={() => dialog.current?.close()} />}
       {currentHistory && <section className="mt-4">
         <h3 className="text-sm font-semibold">{currentHistory.name}</h3>
         <div className="my-2 flex gap-2" role="group" aria-label="İş ayrıntıları">
