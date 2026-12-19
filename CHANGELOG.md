@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.48] - 2026-12-19
+
+- Complete projected columns from derived tables and CTEs; validate aliases in UNION branches.
+- Inspect object dependencies and foreign key relationships from Object Explorer.
+
 ## [0.2.47] - 2026-12-19
 
 - Validate nested SELECT aliases with correlated scope and alias shadowing.
