@@ -49,8 +49,154 @@ const normalized = (value: string) => value.replace(/^\[|\]$/g, "").replaceAll("
 const clauseWords = new Set(["WHERE", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "OUTER", "ON", "WITH", "GROUP", "ORDER", "HAVING", "OPTION", "FOR", "OFFSET", "FETCH", "UNION", "INTERSECT", "EXCEPT"]);
 
 type SqlToken = RegExpMatchArray & { index: number };
-type AliasBinding = { alias: string; source?: string };
+export type AliasBinding = { alias: string; source?: string; columns?: string[]; complete?: boolean };
 type AliasScope = Map<string, AliasBinding>;
+type ScopeVisitor = (statement: SqlToken[], scope: AliasScope) => void;
+type Projection = { columns: string[]; complete: boolean; wildcards?: string[] };
+
+function matchingParen(tokens: SqlToken[], start: number) {
+  let depth = 0;
+  for (let index = start; index < tokens.length; index++) {
+    if (tokens[index][0] === "(") depth++;
+    else if (tokens[index][0] === ")" && --depth === 0) return index;
+  }
+  return -1;
+}
+
+function unquote(value: string) {
+  return value.startsWith("[") ? value.slice(1, -1).replaceAll("]]", "]") : value;
+}
+
+// The result names of UNION come from its first SELECT. Explicit AS aliases,
+// implicit expression aliases, and simple qualified fields provide known names.
+function projectedColumns(tokens: SqlToken[]): Projection {
+  const columns: string[] = [];
+  let complete = true;
+  const wildcards: string[] = [];
+  let start = 1;
+  if (/^(DISTINCT|ALL)$/i.test(tokens[start]?.[0] ?? "")) start++;
+  if (/^TOP$/i.test(tokens[start]?.[0] ?? "")) {
+    start++;
+    start = tokens[start]?.[0] === "(" ? matchingParen(tokens, start) + 1 : start + 1;
+    if (/^PERCENT$/i.test(tokens[start]?.[0] ?? "")) start++;
+    if (/^WITH$/i.test(tokens[start]?.[0] ?? "")) start += 2;
+  }
+  if (start <= 0) return { columns, complete: false };
+  let depth = 0;
+  let field: SqlToken[] = [];
+  const addField = () => {
+    const names = field.map((token) => token[0]);
+    const last = names.at(-1) ?? "";
+    const previous = names.at(-2) ?? "";
+    const simple = names.length === 1 || (names.length >= 3 && names.every((name, index) => index % 2 ? name === "." : identifierPattern.test(name)));
+    const trailingAlias = names.length > 1 && (/^AS$/i.test(previous)
+      || (previous === ")" || identifierPattern.test(previous) || /^\d+$/.test(previous)) && !/^(END|NULL|THEN|ELSE|WHEN)$/i.test(last));
+    const assigned = names[1] === "=" && identifierPattern.test(names[0]);
+    if (names.length === 1 && last === "*") wildcards.push("");
+    else if (names.length === 3 && last === "*" && previous === "." && identifierPattern.test(names[0])) wildcards.push(normalized(names[0]));
+    else if (assigned) columns.push(unquote(names[0]));
+    else if (identifierPattern.test(last) && (simple || trailingAlias)) columns.push(unquote(last));
+    else complete = false;
+    field = [];
+  };
+  for (let index = start; index < tokens.length; index++) {
+    const word = tokens[index][0].toUpperCase();
+    if (depth === 0 && ["FROM", "UNION", "INTERSECT", "EXCEPT", "WHERE", "ORDER", "GROUP", "HAVING", "OPTION"].includes(word)) break;
+    if (depth === 0 && word === ",") { addField(); continue; }
+    if (word === "(") depth++;
+    if (word === ")") depth--;
+    field.push(tokens[index]);
+  }
+  if (field.length) addField();
+  return { columns, complete: complete && (columns.length > 0 || wildcards.length > 0), wildcards };
+}
+
+async function expandedProjection(
+  query: SqlToken[], inherited: AliasScope, ctes: AliasScope, lookup: ColumnLookup,
+  columnsBySource: Map<string, Promise<readonly string[]>>,
+): Promise<Projection> {
+  const projection = projectedColumns(query);
+  if (!projection.wildcards?.length) return projection;
+  let scope: AliasScope | undefined;
+  await inspectQuery(query, inherited, lookup, [], columnsBySource, ctes, (arm, bindings) => {
+    if (arm[0] === query[0]) scope = bindings;
+  });
+  const columns = [...projection.columns];
+  let complete = projection.complete;
+  for (const qualifier of projection.wildcards) {
+    const bindings = qualifier ? [scope?.get(qualifier)] : [...(scope?.values() ?? [])].filter((binding) => inherited.get(normalized(binding.alias)) !== binding);
+    if (!bindings.length) complete = false;
+    for (const binding of bindings) {
+      if (!binding) { complete = false; continue; }
+      if (binding.columns) {
+        columns.push(...binding.columns);
+        complete &&= Boolean(binding.complete);
+      } else if (binding.source) {
+        if (!columnsBySource.has(binding.source)) columnsBySource.set(binding.source, lookup("SELECT * FROM " + binding.source + " AS " + binding.alias, binding.alias).catch(() => []));
+        const fields = await columnsBySource.get(binding.source)!;
+        columns.push(...fields);
+        if (!fields.length) complete = false;
+      } else complete = false;
+    }
+  }
+  return { columns, complete };
+}
+
+function namedColumns(tokens: SqlToken[], start: number, end: number): string[] | undefined {
+  const parts = tokens.slice(start + 1, end).map((token) => token[0]);
+  if (!parts.length || parts.some((part, index) => index % 2 ? part !== "," : !identifierPattern.test(part)) || parts.length % 2 === 0) return;
+  return parts.filter((_, index) => index % 2 === 0).map(unquote);
+}
+
+async function inspectQuery(
+  statement: SqlToken[], inherited: AliasScope, lookup: ColumnLookup, issues: SqlDiagnostic[],
+  columnsBySource: Map<string, Promise<readonly string[]>>, ctes: AliasScope = new Map(), visit?: ScopeVisitor,
+) {
+  if (statement[0]?.[0].toUpperCase() === "WITH") {
+    const definitions = new Map(ctes);
+    let index = 1;
+    const pending: SqlToken[][] = [];
+    while (index < statement.length) {
+      const name = statement[index++]?.[0] ?? "";
+      if (!identifierPattern.test(name)) return;
+      let columns: string[] | undefined;
+      if (statement[index]?.[0] === "(") {
+        const end = matchingParen(statement, index);
+        if (end < 0) return;
+        columns = namedColumns(statement, index, end);
+        index = end + 1;
+      }
+      if (statement[index++]?.[0].toUpperCase() !== "AS" || statement[index]?.[0] !== "(") return;
+      const end = matchingParen(statement, index);
+      if (end < 0) return;
+      const query = statement.slice(index + 1, end);
+      const projection = columns ? { columns, complete: true } : await expandedProjection(query, inherited, definitions, lookup, columnsBySource);
+      definitions.set(normalized(name), { alias: name, ...projection });
+      pending.push(query);
+      index = end + 1;
+      if (statement[index]?.[0] !== ",") break;
+      index++;
+    }
+    for (const query of pending) await inspectQuery(query, inherited, lookup, issues, columnsBySource, definitions, visit);
+    await inspectQuery(statement.slice(index), inherited, lookup, issues, columnsBySource, definitions, visit);
+    return;
+  }
+  let depth = 0;
+  let start = 0;
+  const arms: SqlToken[][] = [];
+  for (let index = 0; index < statement.length; index++) {
+    const word = statement[index][0].toUpperCase();
+    if (word === "(") depth++;
+    if (word === ")") depth--;
+    if (depth === 0 && ["UNION", "INTERSECT", "EXCEPT"].includes(word)) {
+      arms.push(statement.slice(start, index));
+      if (statement[index + 1]?.[0].toUpperCase() === "ALL") index++;
+      start = index + 1;
+    }
+  }
+  arms.push(statement.slice(start));
+  for (const arm of arms) await inspectSelect(arm, inherited, lookup, issues, columnsBySource, ctes, visit);
+}
 
 // Analyze nested SELECTs independently. Correlated subqueries inherit their enclosing
 // scope; a derived table in FROM/JOIN cannot see aliases in that same FROM clause.
@@ -60,6 +206,8 @@ async function inspectSelect(
   lookup: ColumnLookup,
   issues: SqlDiagnostic[],
   columnsBySource: Map<string, Promise<readonly string[]>>,
+  ctes: AliasScope,
+  visit?: ScopeVisitor,
 ) {
   const words = statement.map((token) => token[0].toUpperCase());
   if (words[0] !== "SELECT") return;
@@ -84,7 +232,7 @@ async function inspectSelect(
     for (let position = index + 1; position < end; position++) nestedTokens.add(position);
     index = end;
   }
-  const unsupported = ["APPLY", "UNION", "INTERSECT", "EXCEPT", "PIVOT", "UNPIVOT", "INTO"];
+  const unsupported = ["APPLY", "PIVOT", "UNPIVOT", "INTO"];
   if (words.some((word, index) => !nestedTokens.has(index) && (unsupported.includes(word) || (word === "SELECT" && index !== 0)))) return;
 
   const local: AliasScope = new Map();
@@ -107,16 +255,20 @@ async function inspectSelect(
     let end = start;
     let alias: string | undefined;
     let source: string | undefined;
+    let projection: Projection | undefined;
     const child = children.get(start);
     if (child) {
       child.derived = true;
       end = child.end;
+      projection = await expandedProjection(statement.slice(start + 1, end), inherited, ctes, lookup, columnsBySource);
     } else {
       if (!identifierPattern.test(statement[end]?.[0] ?? "")) { sourceValid = false; break; }
       while (words[end + 1] === "." && identifierPattern.test(statement[end + 2]?.[0] ?? "")) end += 2;
       if (words[end + 1] === ".") { sourceValid = false; break; }
       alias = statement[end][0];
-      if (end - start <= 2 && !alias.startsWith("#")) source = statement.slice(start, end + 1).map((token) => token[0]).join("");
+      const cte = end === start ? ctes.get(normalized(alias)) : undefined;
+      if (cte?.columns) projection = { columns: cte.columns, complete: Boolean(cte.complete) };
+      else if (end - start <= 2 && !alias.startsWith("#")) source = statement.slice(start, end + 1).map((token) => token[0]).join("");
       if (words[end + 1] === "(") {
         end = parentheses.get(end + 1)!;
         source = undefined; // table-valued function or legacy table hint
@@ -129,16 +281,22 @@ async function inspectSelect(
       alias = statement[next][0];
       end = next;
     } else if (explicitAs || !alias) { sourceValid = false; break; }
-    if (child && words[end + 1] === "(") end = parentheses.get(end + 1)!;
+    if (child && words[end + 1] === "(") {
+      const closing = parentheses.get(end + 1)!;
+      const columns = namedColumns(statement, end + 1, closing);
+      if (columns) projection = { columns, complete: true };
+      end = closing;
+    }
     for (let position = start; position <= end; position++) sourceTokens.add(position);
-    local.set(normalized(alias), { alias, source });
+    local.set(normalized(alias), { alias, source, ...projection });
     index = end;
   }
   if (!sourceValid) return;
   const scope: AliasScope = new Map([...inherited, ...local]);
+  visit?.(statement, scope);
   const checks: Promise<void>[] = [];
   for (let index = 0; index + 2 < words.length; index++) {
-    if (nestedTokens.has(index) || sourceTokens.has(index) || words[index + 1] !== "."
+    if (visit || nestedTokens.has(index) || sourceTokens.has(index) || words[index + 1] !== "."
       || words[index - 1] === "." || words[index + 3] === "." || words[index + 3] === "(") continue;
     const qualifier = statement[index][0];
     const column = statement[index + 2][0];
@@ -150,7 +308,12 @@ async function inspectSelect(
       issues.push({ offset, length, message: "Tanımsız tablo alias'ı: " + qualifier });
       continue;
     }
-    if (column === "*" || !binding.source) continue;
+    if (column === "*") continue;
+    if (binding.columns) {
+      if (binding.complete && !binding.columns.some((name) => name.toUpperCase() === normalized(column))) issues.push({ offset, length, message: "Bu alt sorguda kolon bulunamadı: " + column });
+      continue;
+    }
+    if (!binding.source) continue;
     const key = binding.source;
     if (!columnsBySource.has(key)) {
       columnsBySource.set(key, lookup("SELECT * FROM " + binding.source + " AS " + binding.alias, binding.alias).catch(() => []));
@@ -162,21 +325,21 @@ async function inspectSelect(
     }));
   }
   for (const [start, child] of children) {
-    checks.push(inspectSelect(statement.slice(start + 1, child.end), child.derived ? inherited : scope, lookup, issues, columnsBySource));
+    checks.push(inspectQuery(statement.slice(start + 1, child.end), child.derived ? inherited : scope, lookup, issues, columnsBySource, ctes, visit));
   }
   await Promise.all(checks);
 }
 
-export async function sqlNameDiagnostics(sql: string, lookup: ColumnLookup): Promise<SqlDiagnostic[]> {
+async function analyzeSql(sql: string, lookup: ColumnLookup, visit?: ScopeVisitor): Promise<SqlDiagnostic[]> {
   const issues: SqlDiagnostic[] = [];
-  const tokenPattern = new RegExp(String.raw`--[^\r\n]*|/\*[\s\S]*?\*/|N?'(?:''|[^'])*'|"(?:""|[^"])*"|` + identifier + String.raw`|[^\s]`, "giu");
+  const tokenPattern = new RegExp(String.raw`--[^\r\n]*|/\*[\s\S]*?\*/|N?'(?:''|[^'])*'|"(?:""|[^"])*"|` + identifier + String.raw`|\d+(?:\.\d+)?(?:e[+-]?\d+)?|[^\s]`, "giu");
   const tokens = [...sql.matchAll(tokenPattern)].filter((token) => !token[0].startsWith("--") && !token[0].startsWith("/*")) as SqlToken[];
   const groups: SqlToken[][] = [];
   let group: SqlToken[] = [];
   let depth = 0;
   for (const token of tokens) {
     const word = token[0].toUpperCase();
-    if (depth === 0 && (word === ";" || word === "GO" || (word === "SELECT" && group.length && /\r?\n[ \t]*\r?\n/.test(sql.slice(group.at(-1)!.index + group.at(-1)![0].length, token.index))))) {
+    if (depth === 0 && (word === ";" || word === "GO" || (word === "SELECT" && group.length && group[0][0].toUpperCase() !== "WITH" && !/^(UNION|ALL|INTERSECT|EXCEPT)$/i.test(group.at(-1)![0]) && /\r?\n[ \t]*\r?\n/.test(sql.slice(group.at(-1)!.index + group.at(-1)![0].length, token.index))))) {
       groups.push(group);
       group = [];
       if (word !== "SELECT") continue;
@@ -188,10 +351,28 @@ export async function sqlNameDiagnostics(sql: string, lookup: ColumnLookup): Pro
   groups.push(group);
   const columnsBySource = new Map<string, Promise<readonly string[]>>();
   for (const statement of groups) {
-    if (statement[0]?.[0].toUpperCase() !== "SELECT") continue;
+    if (!["SELECT", "WITH"].includes(statement[0]?.[0].toUpperCase())) continue;
     const raw = sql.slice(statement[0].index, statement.at(-1)!.index + statement.at(-1)![0].length);
     if (raw.includes('"') || /\/\*[\s\S]*\/\*/.test(raw) || sqlDiagnostics(raw).length) continue;
-    await inspectSelect(statement, new Map(), lookup, issues, columnsBySource);
+    await inspectQuery(statement, new Map(), lookup, issues, columnsBySource, new Map(), visit);
   }
   return issues.sort((a, b) => a.offset - b.offset);
+}
+
+export function sqlNameDiagnostics(sql: string, lookup: ColumnLookup): Promise<SqlDiagnostic[]> {
+  return analyzeSql(sql, lookup);
+}
+
+export async function sqlScopedAliases(sql: string, offset: number, lookup: ColumnLookup = async () => []): Promise<AliasScope | undefined> {
+  let selected: AliasScope | undefined;
+  let smallest = Infinity;
+  await analyzeSql(sql, lookup, (statement, scope) => {
+    const start = statement[0].index;
+    const end = statement.at(-1)!.index + statement.at(-1)![0].length;
+    if (start <= offset && offset <= end && end - start < smallest) {
+      smallest = end - start;
+      selected = scope;
+    }
+  });
+  return selected;
 }
