@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.49] - 2026-12-19
+
+- Prepare SQL Agent job, T-SQL step and daily schedule management scripts for review in the editor.
+- Add a table designer with create, add, alter and drop column scripts bound to the selected database.
+
 ## [0.2.48] - 2026-12-19
 
 - Complete projected columns from derived tables and CTEs; validate aliases in UNION branches.

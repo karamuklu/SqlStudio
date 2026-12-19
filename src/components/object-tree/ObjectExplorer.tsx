@@ -20,6 +20,7 @@ import {
 import { objectChildrenKey, useStudioStore } from "../../store/studio-store";
 import type { DatabaseObject, DatabaseObjectKind } from "../../types/connections";
 import { ObjectDependencies } from "./ObjectDependencies";
+import { TableDesigner } from "./TableDesigner";
 import { DefinitionSearch } from "./DefinitionSearch";
 import { cn } from "../../lib/cn";
 
@@ -87,9 +88,12 @@ function TableNode({ database, table, depth }: { database: string; table: Databa
     if (next) void loadChildren(database, table.schema, table.name);
   };
   return <li>
-    <button type="button" onClick={toggle} className="flex h-6 min-w-max w-full items-center gap-1 pr-2 text-left hover:bg-elevated" style={{ paddingLeft: depth * 18 + 4 }}>
+    <div className="flex min-w-max items-center">
+    <button type="button" onClick={toggle} className="flex h-6 min-w-max flex-1 items-center gap-1 pr-2 text-left hover:bg-elevated" style={{ paddingLeft: depth * 18 + 4 }}>
       <Caret open={open} /><Table2 className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span>{table.schema}.{table.name}</span>{loading && <LoaderCircle className="ml-1 h-3 w-3 animate-spin text-muted" />}
     </button>
+    <TableDesigner database={database} table={table} />
+    </div>
     {open && (error ? <button type="button" onClick={() => void loadChildren(database, table.schema, table.name, true)} className="h-6 pl-16 text-[11px] text-red-400">Failed to load · Retry</button> : children ? <ul>{tableGroups.map((group) => <DetailGroup key={group.kind} database={database} label={group.label} icon={group.icon} items={children.filter((item) => item.kind === group.kind)} depth={depth + 1} />)}</ul> : <div className="h-6 pl-16 text-[11px] leading-6 text-muted">Loading details…</div>)}
   </li>;
 }
@@ -201,6 +205,7 @@ function ConnectionExplorer() {
       <button type="button" disabled={!request || loading} title="Refresh" onClick={() => void refresh()} className="rounded p-1 hover:bg-elevated disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /></button>
       <DefinitionSearch />
       <ObjectDependencies />
+      <TableDesigner database={activeDatabase} />
     </div>
     {request && pickerOpen && <div className="shrink-0 border-b border-border p-2 text-xs">
       <input aria-label="Veritabanı ara" placeholder="Veritabanı ara…" value={search} onChange={(event) => setSearch(event.target.value)}
