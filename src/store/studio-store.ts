@@ -36,6 +36,8 @@ interface StudioState {
   setGridFontSize: (size: number) => void;
   explorerWidth: number;
   resultsHeight: number;
+  resultsVisible: boolean;
+  toggleResultsVisibility: () => void;
   activeQueryTab: string;
   queryTabs: QueryTab[];
   nextQueryNumber: number;
@@ -97,6 +99,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   theme: "light",
   explorerWidth: 248,
   resultsHeight: 360,
+  resultsVisible: true,
+  toggleResultsVisibility: () => set((state) => ({ resultsVisible: !state.resultsVisible })),
   activeQueryTab: "query-1",
   queryTabs: [{ id: "query-1", title: "Sorgu 1.sql", content: "", dirty: false }],
   nextQueryNumber: 2,
@@ -271,7 +275,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         statusMessage: `${object.kind}: ${object.schema}.${object.name}`,
       }));
     } catch (error) {
-      set({ statusMessage: errorMessage(error), activeResultTab: "messages", queryResult: { ...emptyResult, message: errorMessage(error) } });
+      set({ statusMessage: errorMessage(error), resultsVisible: true, activeResultTab: "messages", queryResult: { ...emptyResult, message: errorMessage(error) } });
     }
   },
   refreshExplorer: async () => {
@@ -290,7 +294,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       queryTabs: current.queryTabs.map((item) => item.id === tab.id && item.database === tab.database
         && item.connectionId === tab.connectionId && item.content === tab.content ? { ...item, plan } : item),
     }));
-    set({ activeResultTab: "plan" });
+    set({ resultsVisible: true, activeResultTab: "plan" });
     if (!state.activeConnectionRequest || tab.connectionId && tab.connectionId !== state.activeConnectionRequest.profile.id || !sql) {
       writePlan({ xml: [], message: sql ? "Sekmenin bağlı olduğu bağlantıyı seçin." : "Editöre bir SQL sorgusu yazın." });
       return;
@@ -315,24 +319,24 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const tab = state.queryTabs.find((item) => item.id === state.activeQueryTab);
     const sql = selected.trim() || tab?.content.trim() || "";
     if (!state.activeConnectionRequest) {
-      set({ activeResultTab: "messages", queryResult: { ...emptyResult, message: "Önce üst soldaki bağlantı düğmesinden bir bağlantı seçin." }, statusMessage: "Bağlantı seçilmedi" });
+      set({ resultsVisible: true, activeResultTab: "messages", queryResult: { ...emptyResult, message: "Önce üst soldaki bağlantı düğmesinden bir bağlantı seçin." }, statusMessage: "Bağlantı seçilmedi" });
       return;
     }
     if (tab?.connectionId && tab.connectionId !== state.activeConnectionRequest.profile.id) {
-      set({ activeResultTab: "messages", queryResult: { ...emptyResult, message: "Sekmenin bağlı olduğu bağlantıyı seçin veya veritabanı listesinden yeni bir hedef belirleyin." }, statusMessage: "Sekmenin bağlantısı etkin değil" });
+      set({ resultsVisible: true, activeResultTab: "messages", queryResult: { ...emptyResult, message: "Sekmenin bağlı olduğu bağlantıyı seçin veya veritabanı listesinden yeni bir hedef belirleyin." }, statusMessage: "Sekmenin bağlantısı etkin değil" });
       return;
     }
     if (!sql) {
-      set({ activeResultTab: "messages", queryResult: { ...emptyResult, message: "Editöre bir SQL sorgusu yazın." }, statusMessage: "Sorgu boş" });
+      set({ resultsVisible: true, activeResultTab: "messages", queryResult: { ...emptyResult, message: "Editöre bir SQL sorgusu yazın." }, statusMessage: "Sorgu boş" });
       return;
     }
     if (tab) saveQueryVersion(tab);
     set({ queryRunning: true, statusMessage: "Sorgu çalıştırılıyor…" });
     try {
       const queryResult = await connectionApi.execute(state.activeConnectionRequest, tab?.database ?? state.activeDatabase, sql);
-      set({ queryResult, activeResultTab: queryResult.succeeded && queryResult.resultSets.length ? "results" : "messages", statusMessage: !queryResult.succeeded ? "Sorgu hatası · SQL Server mesajı gösteriliyor" : `${queryResult.resultSets.reduce((count, result) => count + result.rows.length, 0)} satır · ${queryResult.durationMs} ms` });
+      set({ queryResult, resultsVisible: !queryResult.succeeded || get().resultsVisible, activeResultTab: queryResult.succeeded && queryResult.resultSets.length ? "results" : "messages", statusMessage: !queryResult.succeeded ? "Sorgu hatası · SQL Server mesajı gösteriliyor" : `${queryResult.resultSets.reduce((count, result) => count + result.rows.length, 0)} satır · ${queryResult.durationMs} ms` });
     } catch (error) {
-      set({ queryResult: { ...emptyResult, message: errorMessage(error) }, activeResultTab: "messages", statusMessage: "Sorgu hatası" });
+      set({ queryResult: { ...emptyResult, message: errorMessage(error) }, resultsVisible: true, activeResultTab: "messages", statusMessage: "Sorgu hatası" });
     } finally {
       set({ queryRunning: false });
     }
