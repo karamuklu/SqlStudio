@@ -71,17 +71,27 @@ it("opens Messages on server failure even if SQL Server already returned metadat
   const { useStudioStore } = await import("./studio-store");
   const request = { profile: { id: "errors", name: "Server", database: "Test", environment: "development" } } as ConnectionRequest;
   await useStudioStore.getState().activateConnection(request, ["Test"], true);
+  expect(useStudioStore.getState().resultsVisible).toBe(true);
+  useStudioStore.getState().toggleResultsVisibility();
+  expect(useStudioStore.getState().resultsVisible).toBe(false);
+  useStudioStore.getState().toggleResultsVisibility();
+  expect(useStudioStore.getState().resultsVisible).toBe(true);
   for (const expected of [metadata, partial]) {
+    useStudioStore.getState().toggleResultsVisibility();
     await useStudioStore.getState().runActiveQuery("SELECT (SELECT id FROM dbo.T)");
     const state = useStudioStore.getState();
     expect(state.activeResultTab).toBe("messages");
+    expect(state.resultsVisible).toBe(true);
     expect(state.queryResult.message).toBe(message);
     expect(state.queryResult.resultSets).toEqual([expected]);
   }
   await useStudioStore.getState().runActiveQuery("SELECT FROM");
   expect(useStudioStore.getState().activeResultTab).toBe("messages");
   expect(useStudioStore.getState().queryResult.message).toContain("Incorrect syntax");
+  useStudioStore.getState().toggleResultsVisibility();
   await useStudioStore.getState().runActiveQuery("SELECT id FROM dbo.T WHERE 1=0");
+  expect(useStudioStore.getState().resultsVisible).toBe(false);
+  useStudioStore.getState().toggleResultsVisibility();
   expect(useStudioStore.getState().activeResultTab).toBe("results");
   expect(execute).toHaveBeenCalledTimes(4);
 });
