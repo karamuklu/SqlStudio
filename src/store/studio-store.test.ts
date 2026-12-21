@@ -56,3 +56,42 @@ it("opens generated SQL on the captured target without executing it and rejects 
   await useStudioStore.getState().activateConnection(changed, ["master"]);
   expect(useStudioStore.getState().openGeneratedScript(request, "App", "Table.sql", "CREATE TABLE T(ID int);")).toBe(false);
 });
+
+it("opens Messages on server failure even if SQL Server already returned metadata or rows", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined });
+  vi.spyOn(connectionApi, "objects").mockImplementation(async (_, database) => ({ database, objects: [] }));
+  const message = "SQL Server hata 512 (Seviye 16, Durum 1, Satır 1)\nSubquery returned more than 1 value.";
+  const metadata = { columns: ["id"], rows: [], truncated: false };
+  const partial = { ...metadata, rows: [[1]] };
+  const execute = vi.spyOn(connectionApi, "execute")
+    .mockResolvedValueOnce({ succeeded: false, resultSets: [metadata], durationMs: 1, message })
+    .mockResolvedValueOnce({ succeeded: false, resultSets: [partial], durationMs: 1, message })
+    .mockRejectedValueOnce("Incorrect syntax near 'FROM'.")
+    .mockResolvedValueOnce({ succeeded: true, resultSets: [metadata], durationMs: 1, message: "0 rows" });
+  const { useStudioStore } = await import("./studio-store");
+  const request = { profile: { id: "errors", name: "Server", database: "Test", environment: "development" } } as ConnectionRequest;
+  await useStudioStore.getState().activateConnection(request, ["Test"], true);
+  expect(useStudioStore.getState().resultsVisible).toBe(true);
+  useStudioStore.getState().toggleResultsVisibility();
+  expect(useStudioStore.getState().resultsVisible).toBe(false);
+  useStudioStore.getState().toggleResultsVisibility();
+  expect(useStudioStore.getState().resultsVisible).toBe(true);
+  for (const expected of [metadata, partial]) {
+    useStudioStore.getState().toggleResultsVisibility();
+    await useStudioStore.getState().runActiveQuery("SELECT (SELECT id FROM dbo.T)");
+    const state = useStudioStore.getState();
+    expect(state.activeResultTab).toBe("messages");
+    expect(state.resultsVisible).toBe(true);
+    expect(state.queryResult.message).toBe(message);
+    expect(state.queryResult.resultSets).toEqual([expected]);
+  }
+  await useStudioStore.getState().runActiveQuery("SELECT FROM");
+  expect(useStudioStore.getState().activeResultTab).toBe("messages");
+  expect(useStudioStore.getState().queryResult.message).toContain("Incorrect syntax");
+  useStudioStore.getState().toggleResultsVisibility();
+  await useStudioStore.getState().runActiveQuery("SELECT id FROM dbo.T WHERE 1=0");
+  expect(useStudioStore.getState().resultsVisible).toBe(false);
+  useStudioStore.getState().toggleResultsVisibility();
+  expect(useStudioStore.getState().activeResultTab).toBe("results");
+  expect(execute).toHaveBeenCalledTimes(4);
+});

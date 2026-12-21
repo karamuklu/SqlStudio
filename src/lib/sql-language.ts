@@ -136,7 +136,7 @@ export function sqlStatementAt(sql: string, offset: number) {
 }
 
 export function asAlterDefinition(definition: string) {
-  return definition.replace(/^(\s*(?:(?:--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)\s*)*)CREATE(?:\s+OR\s+ALTER)?(?=\s+(?:PROC(?:EDURE)?|FUNCTION)\b)/i, "$1ALTER");
+  return definition.replace(/^(\s*(?:(?:--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)\s*)*)CREATE(?:\s+OR\s+ALTER)?(?=\s+(?:PROC(?:EDURE)?|FUNCTION|VIEW)\b)/i, "$1ALTER");
 }
 
 export function canAppendNoLock(sqlBefore: string, sqlAfter: string) {

@@ -4,6 +4,14 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.51] - 2026-12-21
+
+- Toggle the results panel with Ctrl+R (Cmd+R on macOS); keep it visible on query failure.
+- Open view definitions in ALTER mode, including CREATE OR ALTER definitions.
+
+- Open Messages on query failures, even when SQL Server returned partial results.
+- Show server error number, line, severity and original details, including a localized explanation of error 512.
+
 ## [0.2.50] - 2026-12-19
 
 - Organize schema dumps by connection, database and snapshot with a configurable root and manifest.

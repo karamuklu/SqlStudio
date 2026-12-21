@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PanelLeft } from "lucide-react";
 import { ObjectExplorer } from "../object-tree/ObjectExplorer";
 import { QueryEditor } from "../query/QueryEditor";
@@ -13,6 +13,18 @@ export function DesktopShell() {
   const shellRef = useRef<HTMLDivElement>(null);
   const explorerWidth = useStudioStore((state) => state.explorerWidth);
   const resultsHeight = useStudioStore((state) => state.resultsHeight);
+  const resultsVisible = useStudioStore((state) => state.resultsVisible);
+  const toggleResultsVisibility = useStudioStore((state) => state.toggleResultsVisibility);
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "r") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleResultsVisibility();
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [toggleResultsVisibility]);
   const setExplorerWidth = useStudioStore((state) => state.setExplorerWidth);
   const setResultsHeight = useStudioStore((state) => state.setResultsHeight);
 
@@ -57,10 +69,10 @@ export function DesktopShell() {
         <div role="separator" aria-orientation="vertical" aria-label="Nesne gezgini genişliği" className={explorerOpen ? "resize-handle resize-handle-x" : "invisible"} onPointerDown={startHorizontalResize} />
         <main className="col-start-3 row-start-1 grid min-h-0 min-w-0 grid-cols-1 grid-rows-[36px_minmax(0,1fr)]">
           <QueryTabs />
-          <div className="grid min-h-0 min-w-0 grid-cols-1" style={{ gridTemplateRows: `minmax(104px, 1fr) 8px min(${resultsHeight}px, calc(100% - 112px))` }}>
+          <div className="grid min-h-0 min-w-0 grid-cols-1" style={{ gridTemplateRows: resultsVisible ? `minmax(104px, 1fr) 8px min(${resultsHeight}px, calc(100% - 112px))` : "minmax(0, 1fr)" }}>
             <QueryEditor />
             <div role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Sonuç paneli yüksekliği"
-              className="resize-handle resize-handle-y relative z-10 touch-none select-none focus-visible:bg-accent"
+              className={resultsVisible ? "resize-handle resize-handle-y relative z-10 touch-none select-none focus-visible:bg-accent" : "hidden"}
               onPointerDown={(event) => {
                 if (!event.isPrimary || event.button !== 0) return;
                 const handle = event.currentTarget;
@@ -84,7 +96,7 @@ export function DesktopShell() {
                 event.preventDefault();
                 resizeResults(event.currentTarget, event.key === "ArrowUp" ? 24 : -24);
               }} />
-            <ResultsPanel />
+            <div className={resultsVisible ? "grid min-h-0 min-w-0" : "hidden"}><ResultsPanel /></div>
           </div>
         </main>
       </div>

@@ -189,3 +189,9 @@ it("offers UAK output fields through the actual Monaco completion provider", asy
     {} as ProviderArgs[2], { isCancellationRequested: false } as ProviderArgs[3]);
   expect(result?.suggestions.map((item) => item.label)).toEqual(expect.arrayContaining(["URETMIKTAR", "ISEMRINO"]));
 });
+
+it("opens views in ALTER mode while preserving their comments and existing ALTER definitions", () => {
+  expect(asAlterDefinition("CREATE VIEW dbo.v AS SELECT 1 AS id")).toBe("ALTER VIEW dbo.v AS SELECT 1 AS id");
+  expect(asAlterDefinition("/* header */\nCREATE OR ALTER VIEW dbo.v AS SELECT 1 AS id")).toBe("/* header */\nALTER VIEW dbo.v AS SELECT 1 AS id");
+  expect(asAlterDefinition("ALTER VIEW dbo.v AS SELECT 1 AS id")).toBe("ALTER VIEW dbo.v AS SELECT 1 AS id");
+});

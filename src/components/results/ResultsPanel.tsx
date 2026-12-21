@@ -527,14 +527,24 @@ export function ResultsPanel() {
   const [lastResult, setLastResult] = useState({ result, version: 0 });
   if (lastResult.result !== result) setLastResult({ result, version: lastResult.version + 1 });
   const running = useStudioStore((state) => state.queryRunning);
+  const failed = !running && !result.succeeded && result.message !== "Henüz sorgu çalıştırılmadı.";
+  const partialRows = result.resultSets.reduce((count, set) => count + set.rows.length, 0);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [controls, setControls] = useState<HTMLDivElement | null>(null);
   return <section className="flex min-h-0 min-w-0 flex-col border-t border-border bg-panel">
-    <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent")}>{label}</button>)}</nav><div ref={setControls} className="ml-3" />{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="min-w-0 flex-1" />{activeTab === "results" && result.resultSets.length > 0 && <input type="search" aria-label="Sonuçlarda ara" placeholder="Sonuçlarda ara…" value={search} onChange={(event) => setSearch(event.target.value)} className="mr-2 w-40 min-w-0 shrink rounded border border-border bg-background px-2 py-1 text-xs" />}</div>
+    <div className="flex h-10 shrink-0 items-center border-b border-border px-2"><nav className="flex h-full items-end gap-1">{([["results", "Sonuçlar"], ["messages", "Mesajlar"], ["plan", "Yürütme planı"]] as const).map(([id, label]) => <button type="button" key={id} onClick={() => setActiveTab(id)} className={cn("h-full border-b-2 border-transparent px-3 text-xs text-muted", activeTab === id && "border-accent text-accent", id === "messages" && failed && "font-semibold text-red-500")}>{label}{id === "messages" && failed && <span className="ml-1" aria-label="Sorgu hatası">●</span>}</button>)}</nav><div ref={setControls} className="ml-3" />{running && <span className="ml-2 flex items-center gap-1 text-xs text-accent"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Çalıştırılıyor</span>}<div className="min-w-0 flex-1" />{activeTab === "results" && result.resultSets.length > 0 && <input type="search" aria-label="Sonuçlarda ara" placeholder="Sonuçlarda ara…" value={search} onChange={(event) => setSearch(event.target.value)} className="mr-2 w-40 min-w-0 shrink rounded border border-border bg-background px-2 py-1 text-xs" />}</div>
     <div hidden={activeTab !== "results"} className={cn("min-h-0 min-w-0 flex-1 flex-col", activeTab === "results" && "flex")}>
+      {failed && <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-b border-red-500/30 bg-red-500/10 px-3 py-2 text-xs">
+        <span className="text-red-500">{partialRows ? "Sorgu hata verdi. Görünen satırlar kısmi sonuç olabilir." : "Sorgu hata verdi."}</span>
+        <button type="button" className="font-semibold text-red-500 underline" onClick={() => setActiveTab("messages")}>Hata mesajını göster</button>
+      </div>}
       <ResultGrids key={lastResult.version} result={result} search={deferredSearch} controls={activeTab === "results" ? controls : null} />
     </div>
-    {activeTab === "messages" ? <div className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs">{result.message}</div> : activeTab === "plan" ? <ExecutionPlan /> : null}
+    {activeTab === "messages" ? <div role={failed ? "alert" : "status"} className="min-h-0 flex-1 overflow-auto p-4 text-xs">
+      {failed && <p className="mb-2 font-semibold text-red-500">Sorgu başarısız oldu</p>}
+      <pre className="whitespace-pre-wrap break-words font-mono">{result.message}</pre>
+      {failed && partialRows > 0 && <p className="mt-3 text-muted">{partialRows.toLocaleString("tr-TR")} satır hata öncesinde alındı. Sonuçlar sekmesinde inceleyebilirsiniz.</p>}
+    </div> : activeTab === "plan" ? <ExecutionPlan /> : null}
   </section>;
 }
