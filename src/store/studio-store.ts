@@ -330,7 +330,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ queryRunning: true, statusMessage: "Sorgu çalıştırılıyor…" });
     try {
       const queryResult = await connectionApi.execute(state.activeConnectionRequest, tab?.database ?? state.activeDatabase, sql);
-      set({ queryResult, activeResultTab: queryResult.resultSets.length ? "results" : "messages", statusMessage: !queryResult.succeeded ? "Sorgu hatası · Mesajlar sekmesine bakın" : `${queryResult.resultSets.reduce((count, result) => count + result.rows.length, 0)} satır · ${queryResult.durationMs} ms` });
+      set({ queryResult, activeResultTab: queryResult.succeeded && queryResult.resultSets.length ? "results" : "messages", statusMessage: !queryResult.succeeded ? "Sorgu hatası · SQL Server mesajı gösteriliyor" : `${queryResult.resultSets.reduce((count, result) => count + result.rows.length, 0)} satır · ${queryResult.durationMs} ms` });
     } catch (error) {
       set({ queryResult: { ...emptyResult, message: errorMessage(error) }, activeResultTab: "messages", statusMessage: "Sorgu hatası" });
     } finally {
