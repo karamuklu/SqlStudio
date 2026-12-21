@@ -930,6 +930,25 @@ fn result_column_type(column_type: tiberius::ColumnType) -> &'static str {
     }
 }
 
+fn query_failure_message(database: &str, error: &tiberius::error::Error) -> String {
+    if let tiberius::error::Error::Server(token) = error {
+        let mut message = format!(
+            "SQL Server hata {} (Seviye {}, Durum {}, Satır {})\nVeritabanı: {}\nSunucu: {}",
+            token.code(), token.class(), token.state(), token.line(), database, token.server()
+        );
+        if !token.procedure().is_empty() {
+            message.push_str(&format!("\nNesne: {}", token.procedure()));
+        }
+        message.push_str("\n\n");
+        message.push_str(token.message());
+        if token.code() == 512 {
+            message.push_str("\n\nAçıklama: Tek bir değer beklenen yerde alt sorgu birden fazla kayıt döndürdü.");
+        }
+        return message;
+    }
+    format!("Sorgu çalıştırılamadı (veritabanı: {database}): {}", error_chain(error))
+}
+
 pub(crate) async fn execute_query_with_limits(
     request: ConnectionRequest, database: String, sql: String, max_rows: usize, max_bytes: Option<usize>,
 ) -> Result<QueryExecutionResult, String> {
@@ -983,8 +1002,8 @@ pub(crate) async fn execute_query_with_limits(
     let duration_ms = started.elapsed().as_millis();
     let succeeded = matches!(outcome, Ok(Ok(())));
     let message = match outcome {
-        Err(_) => "Sorgu zaman aşımına uğradı.".to_string(),
-        Ok(Err(ref error)) => format!("Sorgu çalıştırılamadı (veritabanı: {database}): {}", error_chain(error)),
+        Err(_) => format!("Sorgu zaman aşımına uğradı (veritabanı: {database}, {} saniye).", query_timeout.as_secs()),
+        Ok(Err(ref error)) => query_failure_message(&database, error),
         Ok(Ok(())) if stopped => format!("{row_count} satır döndü. MCP sonuç sınırına ulaşıldı. ({duration_ms} ms)"),
         Ok(Ok(())) if result_sets.is_empty() => format!("Sorgu başarıyla tamamlandı. ({duration_ms} ms)"),
         Ok(Ok(())) => format!("{} sonuç kümesi, {row_count} satır. ({duration_ms} ms)", result_sets.len()),
