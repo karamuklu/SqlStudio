@@ -21,6 +21,7 @@ import { objectChildrenKey, useStudioStore } from "../../store/studio-store";
 import type { DatabaseObject, DatabaseObjectKind } from "../../types/connections";
 import { ObjectDependencies } from "./ObjectDependencies";
 import { TableDesigner } from "./TableDesigner";
+import { DatabaseFiles } from "./DatabaseFiles";
 import { DefinitionSearch } from "./DefinitionSearch";
 import { cn } from "../../lib/cn";
 
@@ -197,7 +198,7 @@ function ConnectionExplorer() {
   }
 
   return <aside className="flex min-h-0 flex-col overflow-hidden bg-panel" onContextMenu={(event) => {
-    if (!request || loading) return;
+    if (!request || loading || (event.target instanceof Element && event.target.closest("dialog"))) return;
     setRefreshMenu({ x: Math.max(0, Math.min(event.clientX, window.innerWidth - 176)), y: Math.max(0, Math.min(event.clientY, window.innerHeight - 40)) });
   }}>
     {refreshMenu && <button type="button" autoFocus
@@ -218,6 +219,7 @@ function ConnectionExplorer() {
       <DefinitionSearch />
       <ObjectDependencies />
       <TableDesigner database={activeDatabase} />
+      <DatabaseFiles />
     </div>
     {request && pickerOpen && <div className="shrink-0 border-b border-border p-2 text-xs">
       <input aria-label="Veritabanı ara" placeholder="Veritabanı ara…" value={search} onChange={(event) => setSearch(event.target.value)}
