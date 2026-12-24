@@ -8,6 +8,7 @@ All notable changes to this project will be documented here. The project follows
 
 - Refresh database objects from Object Explorer without reloading the workspace.
 - Sort connection profiles by name without modifying their saved order.
+- Inspect data and log file paths, sizes, and growth settings for the active database.
 
 ## [0.2.51] - 2026-12-21
 
