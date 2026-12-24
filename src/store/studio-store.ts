@@ -279,10 +279,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
   refreshExplorer: async () => {
-    const { activeConnectionRequest, activeDatabase, databaseObjects } = get();
+    const { activeConnectionRequest, activeDatabase, availableDatabases, visibleDatabaseSelection, databaseObjects } = get();
     if (!activeConnectionRequest) return;
-    const loadedDatabases = Object.keys(databaseObjects);
-    await Promise.all((loadedDatabases.length ? loadedDatabases : [activeDatabase]).map((database) => get().loadDatabaseObjects(database, true)));
+    const visible = visibleDatabaseSelection ?? availableDatabases;
+    const targets = visible.filter((database) =>
+      database === activeDatabase || Object.hasOwn(databaseObjects, database));
+    await Promise.all(targets.map((database) => get().loadDatabaseObjects(database, true)));
   },
   showExecutionPlan: async () => {
     const state = get();
