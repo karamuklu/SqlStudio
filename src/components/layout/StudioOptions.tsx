@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Settings } from "lucide-react";
 import { Button } from "../ui/button";
@@ -30,6 +30,17 @@ export function StudioOptions() {
   const [preview, setPreview] = useState<SchemaFile>();
   const [savedPath, setSavedPath] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    function openSchemaExport(event: Event) {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== "string" || dialog.current?.open) return;
+      setDumpDatabase(event.detail);
+      dialog.current?.showModal();
+      dialog.current?.querySelector("[data-schema-export]")?.scrollIntoView({ block: "start" });
+    }
+    window.addEventListener("sqlstudio:open-schema-export", openSchemaExport);
+    return () => window.removeEventListener("sqlstudio:open-schema-export", openSchemaExport);
+  }, []);
 
   async function run(operation: () => Promise<void>) {
     setBusy(true);
@@ -84,7 +95,7 @@ export function StudioOptions() {
         <input type="checkbox" checked={autoNolock} onChange={(event) => setAutoNolock(event.currentTarget.checked)} />
         Otomatik tablo alias’larına WITH (NOLOCK) ekle
       </label>
-      <section className="mt-5 space-y-3 border-t border-border pt-4">
+      <section data-schema-export className="mt-5 space-y-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold">Veritabanı şemasını dışa aktar</h3>
         <p className="text-xs text-muted">{request ? request.profile.name + " · Tablolar, view’lar, prosedürler, fonksiyonlar ve trigger’lar. Tablo verisi içermez." : "Önce bir SQL Server bağlantısı seçin."}</p>
         <div className="grid grid-cols-[1fr_2fr] gap-3 text-xs">

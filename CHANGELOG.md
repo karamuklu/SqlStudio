@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.53]
+
+- Show object and SQL content index status and search for each database in Object Explorer.
+
 ## [0.2.52] - 2026-12-24
 
 - Refresh database objects from Object Explorer without reloading the workspace.
