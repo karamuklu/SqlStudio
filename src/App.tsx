@@ -11,5 +11,11 @@ export function App() {
     document.documentElement.style.colorScheme = theme;
   }, [theme]);
 
+  useEffect(() => {
+    const suppressBrowserMenu = (event: MouseEvent) => event.preventDefault();
+    window.addEventListener("contextmenu", suppressBrowserMenu, true);
+    return () => window.removeEventListener("contextmenu", suppressBrowserMenu, true);
+  }, []);
+
   return <><DesktopShell /><ConnectionManagerDialog /></>;
 }
