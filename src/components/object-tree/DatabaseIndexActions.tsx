@@ -112,7 +112,13 @@ export function DatabaseIndexActions({ database }: { database: string }) {
         })}
       </ul>
       {matches && matches.length > 200 && <p className="mt-2 text-muted">İlk 200 eşleşme gösteriliyor.</p>}
-      {mode === "definitions" && <p className="mt-2 text-muted">Oturum içinde en fazla 5.000 okunabilir tanım ve 8 MB SQL içeriği indekslenir.</p>}
+      {mode === "definitions" && <div className="mt-2 flex items-center justify-between gap-3">
+        <p className="text-muted">Oturum içinde en fazla 5.000 okunabilir tanım ve 8 MB SQL içeriği indekslenir.</p>
+        <button type="button" className="shrink-0 rounded border border-border px-2 py-1" onClick={() => {
+          dialog.current?.close();
+          window.dispatchEvent(new CustomEvent("sqlstudio:open-schema-export", { detail: database }));
+        }}>Şema dump’ı</button>
+      </div>}
     </dialog>
   </>;
 }
