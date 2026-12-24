@@ -95,3 +95,20 @@ it("opens Messages on server failure even if SQL Server already returned metadat
   expect(useStudioStore.getState().activeResultTab).toBe("results");
   expect(execute).toHaveBeenCalledTimes(4);
 });
+
+it("refreshes visible catalog objects without replacing open query tabs or results", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined });
+  const objects = vi.spyOn(connectionApi, "objects").mockImplementation(async (_, database) => ({ database, objects: [] }));
+  const { useStudioStore } = await import("./studio-store");
+  const request = { profile: { id: "refresh", name: "Server", database: "Main", environment: "development" } } as ConnectionRequest;
+  await useStudioStore.getState().activateConnection(request, ["Main", "Hidden"], true);
+  await useStudioStore.getState().loadDatabaseObjects("Hidden");
+  useStudioStore.getState().setVisibleDatabaseSelection(["Main"]);
+  const before = useStudioStore.getState();
+  before.updateQueryContent(before.activeQueryTab, "SELECT 1");
+  const { queryTabs, activeQueryTab, queryResult } = useStudioStore.getState();
+  objects.mockClear();
+  await useStudioStore.getState().refreshExplorer();
+  expect(objects).toHaveBeenCalledExactlyOnceWith(request, "Main");
+  expect(useStudioStore.getState()).toMatchObject({ queryTabs, activeQueryTab, queryResult, activeDatabase: "Main" });
+});
