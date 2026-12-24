@@ -181,6 +181,7 @@ function ConnectionExplorer() {
   const request = useStudioStore((state) => state.activeConnectionRequest);
   const loading = useStudioStore((state) => state.explorerLoadingDatabases.length > 0);
   const refresh = useStudioStore((state) => state.refreshExplorer);
+  const [refreshMenu, setRefreshMenu] = useState<{ x: number; y: number } | null>(null);
   const [serverOpen, setServerOpen] = useState(true);
   const [databasesOpen, setDatabasesOpen] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -195,14 +196,25 @@ function ConnectionExplorer() {
     setStorageError(!setSelection(next));
   }
 
-  return <aside className="flex min-h-0 flex-col overflow-hidden bg-panel">
+  return <aside className="flex min-h-0 flex-col overflow-hidden bg-panel" onContextMenu={(event) => {
+    if (!request || loading) return;
+    setRefreshMenu({ x: Math.max(0, Math.min(event.clientX, window.innerWidth - 176)), y: Math.max(0, Math.min(event.clientY, window.innerHeight - 40)) });
+  }}>
+    {refreshMenu && <button type="button" autoFocus
+      style={{ left: refreshMenu.x, top: refreshMenu.y }}
+      className="fixed z-50 flex w-44 items-center gap-2 rounded-md border border-border bg-panel px-3 py-2 text-left text-xs text-foreground shadow-lg hover:bg-elevated"
+      onBlur={() => setRefreshMenu(null)}
+      onKeyDown={(event) => { if (event.key === "Escape") setRefreshMenu(null); }}
+      onClick={() => { setRefreshMenu(null); void refresh(); }}>
+      <RefreshCw className="h-3.5 w-3.5" /> Nesneleri yenile
+    </button>}
     <div className="flex h-9 shrink-0 items-center border-b border-border px-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
       Object Explorer
       <button type="button" disabled={!request} aria-label="Görünür veritabanlarını seç" title="Görünür veritabanlarını seç" aria-expanded={pickerOpen}
         onClick={() => setPickerOpen((open) => !open)} className={cn("ml-auto rounded p-1 hover:bg-elevated disabled:opacity-40", (pickerOpen || selection !== null) && "text-accent")}>
         <Filter className="h-3.5 w-3.5" />
       </button>
-      <button type="button" disabled={!request || loading} title="Refresh" onClick={() => void refresh()} className="rounded p-1 hover:bg-elevated disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /></button>
+      <button type="button" disabled={!request || loading} title="Veritabanı nesnelerini yenile" aria-label="Veritabanı nesnelerini yenile" onClick={() => void refresh()} className="rounded p-1 hover:bg-elevated disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /></button>
       <DefinitionSearch />
       <ObjectDependencies />
       <TableDesigner database={activeDatabase} />
