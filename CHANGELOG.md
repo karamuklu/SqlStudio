@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.52] - 2026-12-21
+
+- Refresh database objects from Object Explorer without reloading the workspace.
+- Sort connection profiles by name without modifying their saved order.
+
 ## [0.2.51] - 2026-12-21
 
 - Toggle the results panel with Ctrl+R (Cmd+R on macOS); keep it visible on query failure.
