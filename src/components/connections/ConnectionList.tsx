@@ -19,11 +19,13 @@ interface Props {
 const environmentLabel: Record<string, string> = { production: "Prod", test: "Test", development: "Geliştirme", custom: "Özel" };
 
 export function ConnectionList({ profiles, selectedId, dirtyIds, onSelect, onAdd, onDuplicate, onDelete, onRename, onReorder, onImport, onTest }: Props) {
+  const [sortByName, setSortByName] = useState(false);
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
-  const filtered = profiles.filter((profile) => `${profile.name} ${profile.host} ${profile.database}`.toLocaleLowerCase("tr").includes(search.toLocaleLowerCase("tr")));
+  const matching = profiles.filter((profile) => `${profile.name} ${profile.host} ${profile.database}`.toLocaleLowerCase("tr").includes(search.toLocaleLowerCase("tr")));
+  const filtered = sortByName ? matching.sort((a, b) => a.name.localeCompare(b.name, "tr", { sensitivity: "base", numeric: true })) : matching;
 
   const exportProfiles = () => {
     const blob = new Blob([JSON.stringify(profiles, null, 2)], { type: "application/json" });
@@ -70,15 +72,22 @@ export function ConnectionList({ profiles, selectedId, dirtyIds, onSelect, onAdd
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Bağlantılarda ara" className="min-w-0 flex-1 bg-transparent text-xs outline-none" />
         </label>
       </div>
-      <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Proje veri kaynakları</div>
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Proje veri kaynakları</span>
+        <select aria-label="Müşteri sıralaması" value={sortByName ? "name" : "manual"} onChange={(event) => setSortByName(event.target.value === "name")}
+          className="rounded border border-border bg-background px-1.5 py-1 text-[11px] text-foreground">
+          <option value="manual">Kayıtlı sıra</option>
+          <option value="name">A–Z</option>
+        </select>
+      </div>
       <div className="min-h-0 flex-1 overflow-auto px-1.5">
         {filtered.map((profile) => (
           <div
             key={profile.id}
-            draggable
+            draggable={!sortByName}
             onDragStart={(event) => event.dataTransfer.setData("text/plain", profile.id)}
             onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => onReorder(event.dataTransfer.getData("text/plain"), profile.id)}
+            onDrop={(event) => { if (!sortByName) onReorder(event.dataTransfer.getData("text/plain"), profile.id); }}
             onClick={() => onSelect(profile.id)}
             onDoubleClick={() => setEditingId(profile.id)}
             onContextMenu={(event) => { event.preventDefault(); setMenuId(profile.id); onSelect(profile.id); }}
