@@ -22,6 +22,7 @@ import type { DatabaseObject, DatabaseObjectKind } from "../../types/connections
 import { ObjectDependencies } from "./ObjectDependencies";
 import { TableDesigner } from "./TableDesigner";
 import { DatabaseFiles } from "./DatabaseFiles";
+import { DatabaseIndexActions } from "./DatabaseIndexActions";
 import { DefinitionSearch } from "./DefinitionSearch";
 import { cn } from "../../lib/cn";
 
@@ -163,9 +164,12 @@ function DatabaseNode({ database, active }: { database: string; active: boolean 
     if (next) void loadObjects(database);
   };
   return <li>
-    <button type="button" onClick={toggle} className={cn("flex h-6 min-w-max w-full items-center gap-1 pl-9 pr-2 text-left hover:bg-elevated", active && "font-semibold text-accent")}>
-      <Caret open={open} /><Database className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span>{database}</span>{loading && <LoaderCircle className="ml-1 h-3 w-3 animate-spin text-muted" />}
+    <div className="sticky left-0 flex h-6 min-w-0 items-center hover:bg-elevated">
+    <button type="button" onClick={toggle} aria-expanded={open} title={database} className={cn("flex h-full min-w-0 flex-1 items-center gap-1 pl-9 pr-1 text-left", active && "font-semibold text-accent")}>
+      <Caret open={open} /><Database className="h-3.5 w-3.5 shrink-0 text-blue-400" /><span className="truncate">{database}</span>{loading && <LoaderCircle className="ml-1 h-3 w-3 animate-spin text-muted" />}
     </button>
+    <DatabaseIndexActions database={database} />
+    </div>
     {open && <ul>{error ? <li><button type="button" onClick={() => void loadObjects(database, true)} title={error} className="h-6 pl-[76px] text-[11px] text-red-400">Failed to load · Retry</button></li> : objects ? rootGroups.map((group) => <RootGroup key={group.kind} database={database} group={group} objects={objects} depth={3} />) : <li className="h-6 pl-[76px] text-[11px] leading-6 text-muted">Loading objects…</li>}</ul>}
   </li>;
 }
