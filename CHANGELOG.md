@@ -4,7 +4,7 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
-## [0.2.52] - 2026-12-21
+## [0.2.52] - 2026-12-24
 
 - Refresh database objects from Object Explorer without reloading the workspace.
 - Sort connection profiles by name without modifying their saved order.
