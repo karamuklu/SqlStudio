@@ -1,6 +1,6 @@
 import type { Monaco } from "@monaco-editor/react";
 import { describe, expect, it } from "vitest";
-import { asAlterDefinition, sqlStatementAt, automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, groupByInsertion, matchingJoinColumns, rankSqlCompletions, resolveAliasObject, resolveCompletionColumns, registerSqlCompletionProvider, sqlFunctionCalls } from "./sql-language";
+import { asAlterDefinition, sqlStatementAt, automaticTableAlias, declaredSqlVariables, definitionTargetAtOffset, extractTableAliases, extractTableReferences, formatSqlIdentifier, groupByInsertion, matchingJoinColumns, rankSqlCompletions, resolveAliasObject, resolveCompletionColumns, registerSqlCompletionProvider, sqlFunctionCalls, sqlRoutineCalls } from "./sql-language";
 
 it("selects the current statement and leaves semicolons in literals alone", () => {
   const sql = "SELECT ';' AS Value;\n\nSELECT 2";
@@ -194,4 +194,13 @@ it("opens views in ALTER mode while preserving their comments and existing ALTER
   expect(asAlterDefinition("CREATE VIEW dbo.v AS SELECT 1 AS id")).toBe("ALTER VIEW dbo.v AS SELECT 1 AS id");
   expect(asAlterDefinition("/* header */\nCREATE OR ALTER VIEW dbo.v AS SELECT 1 AS id")).toBe("/* header */\nALTER VIEW dbo.v AS SELECT 1 AS id");
   expect(asAlterDefinition("ALTER VIEW dbo.v AS SELECT 1 AS id")).toBe("ALTER VIEW dbo.v AS SELECT 1 AS id");
+});
+
+it("tracks positional and named procedure arguments without including the next statement", () => {
+  const sql = "EXEC @result = [Other DB].dbo.DoWork N'a,b', -1, @Warehouse = 12; SELECT 1";
+  const call = sqlRoutineCalls(sql).find((item) => item.procedure);
+  expect(call?.name).toBe("[Other DB].[dbo].[DoWork]");
+  expect(call?.arguments.map((offset) => sql.slice(offset).match(/^(?:N'a,b'|-1|@Warehouse)/)?.[0]))
+    .toEqual(["N'a,b'", "-1", "@Warehouse"]);
+  expect(call?.end).toBe(sql.indexOf(";"));
 });
