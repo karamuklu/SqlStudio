@@ -19,7 +19,7 @@ interface Props {
 const environmentLabel: Record<string, string> = { production: "Prod", test: "Test", development: "Geliştirme", custom: "Özel" };
 
 export function ConnectionList({ profiles, selectedId, dirtyIds, onSelect, onAdd, onDuplicate, onDelete, onRename, onReorder, onImport, onTest }: Props) {
-  const [sortByName, setSortByName] = useState(false);
+  const [sortByName, setSortByName] = useState(true);
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
