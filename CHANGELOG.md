@@ -4,6 +4,11 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.54]
+
+- Default connection list sorting to A–Z.
+- Show full SQL routine parameter names inline and include EXEC procedure calls.
+
 ## [0.2.53]
 
 - Show object and SQL content index status and search for each database in Object Explorer.
