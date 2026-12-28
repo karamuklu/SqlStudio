@@ -7,6 +7,9 @@ use tiberius::{AuthMethod, Client, ColumnData, Config, EncryptionLevel, FromSql,
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
+#[path = "sql_batches.rs"]
+mod sql_batches;
+
 const KEYRING_SERVICE: &str = "com.karamuklu.sqlstudio";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -889,7 +892,8 @@ pub async fn update_grid_row(
 
 #[tauri::command]
 pub async fn execute_sql_query(request: ConnectionRequest, database: String, sql: String) -> Result<QueryExecutionResult, String> {
-    execute_query_with_limits(request, database, sql, 100_000, None).await
+    let batches = sql_batches::split(&sql)?;
+    execute_batches(request, database, &batches, 100_000, None).await
 }
 
 fn result_column_type(column_type: tiberius::ColumnType) -> &'static str {
@@ -952,7 +956,14 @@ fn query_failure_message(database: &str, error: &tiberius::error::Error) -> Stri
 pub(crate) async fn execute_query_with_limits(
     request: ConnectionRequest, database: String, sql: String, max_rows: usize, max_bytes: Option<usize>,
 ) -> Result<QueryExecutionResult, String> {
-    if sql.trim().is_empty() {
+    execute_batches(request, database, &[sql_batches::Batch { sql: &sql, repeat: 1 }], max_rows, max_bytes).await
+}
+
+async fn execute_batches(
+    request: ConnectionRequest, database: String, batches: &[sql_batches::Batch<'_>],
+    max_rows: usize, max_bytes: Option<usize>,
+) -> Result<QueryExecutionResult, String> {
+    if batches.is_empty() || batches.iter().all(|batch| batch.sql.trim().is_empty()) {
         return Err("Çalıştırılacak SQL sorgusu boş.".to_string());
     }
     let request = request_for_database(request, &database)?;
@@ -964,37 +975,42 @@ pub(crate) async fn execute_query_with_limits(
     let mut result_sets: Vec<QueryResultSet> = Vec::new();
     let mut row_count = 0;
     let outcome = tokio::time::timeout(query_timeout, async {
-        let mut stream = client.simple_query(&sql).await?;
-        while let Some(item) = stream.try_next().await? {
-            match item {
-                QueryItem::Metadata(metadata) => {
-                    result_sets.push(QueryResultSet {
-                        columns: metadata.columns().iter().map(|column| column.name().to_string()).collect(),
-                        column_types: metadata.columns().iter().map(|column| result_column_type(column.column_type())).collect(),
-                        rows: Vec::new(),
-                        truncated: false,
-                    });
-                }
-                QueryItem::Row(row) => {
-                    if let Some(result) = result_sets.last_mut() {
-                        if row_count >= max_rows {
-                            result.truncated = true;
-                            if max_bytes.is_some() { stopped = true; break; }
-                            continue;
+        'batches: for batch in batches {
+            for _ in 0..batch.repeat {
+                let mut stream = client.simple_query(batch.sql).await?;
+                while let Some(item) = stream.try_next().await? {
+                    match item {
+                        QueryItem::Metadata(metadata) => {
+                            result_sets.push(QueryResultSet {
+                                columns: metadata.columns().iter().map(|column| column.name().to_string()).collect(),
+                                column_types: metadata.columns().iter().map(|column| result_column_type(column.column_type())).collect(),
+                                rows: Vec::new(),
+                                truncated: false,
+                            });
                         }
-                        let values: Vec<_> = row.cells().map(|(_, value)| column_value(value)).collect();
-                        if let Some(limit) = max_bytes {
-                            output_bytes += values.iter().map(|value| value.to_string().len() + 1).sum::<usize>();
-                            if output_bytes > limit {
-                                result.truncated = true;
-                                stopped = true;
-                                break;
+                        QueryItem::Row(row) => {
+                            if let Some(result) = result_sets.last_mut() {
+                                if row_count >= max_rows {
+                                    result.truncated = true;
+                                    if max_bytes.is_some() { stopped = true; break; }
+                                    continue;
+                                }
+                                let values: Vec<_> = row.cells().map(|(_, value)| column_value(value)).collect();
+                                if let Some(limit) = max_bytes {
+                                    output_bytes += values.iter().map(|value| value.to_string().len() + 1).sum::<usize>();
+                                    if output_bytes > limit {
+                                        result.truncated = true;
+                                        stopped = true;
+                                        break;
+                                    }
+                                }
+                                result.rows.push(values);
+                                row_count += 1;
                             }
                         }
-                        result.rows.push(values);
-                        row_count += 1;
                     }
                 }
+                if stopped { break 'batches; }
             }
         }
         Ok::<_, tiberius::error::Error>(())
