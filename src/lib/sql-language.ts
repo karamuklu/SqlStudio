@@ -136,7 +136,7 @@ export function sqlStatementAt(sql: string, offset: number) {
 }
 
 export function asAlterDefinition(definition: string) {
-  return definition.replace(/^(\s*(?:(?:--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)\s*)*)CREATE(?:\s+OR\s+ALTER)?(?=\s+(?:PROC(?:EDURE)?|FUNCTION|VIEW)\b)/i, "$1ALTER");
+  return definition.replace(/^(\s*(?:(?:--[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)\s*)*)CREATE(?:\s+OR\s+ALTER)?(?=\s+(?:PROC(?:EDURE)?|FUNCTION|VIEW|TRIGGER)\b)/i, "$1ALTER");
 }
 
 export function canAppendNoLock(sqlBefore: string, sqlAfter: string) {
@@ -239,17 +239,56 @@ export function sqlFunctionCalls(sql: string) {
   return [...calls, ...stack.filter((call) => call.name)];
 }
 
+export function sqlRoutineCalls(sql: string) {
+  const calls: (ReturnType<typeof sqlFunctionCalls>[number] & { procedure?: boolean })[] = sqlFunctionCalls(sql);
+  const tokens = [...sql.matchAll(new RegExp(String.raw`--[^\r\n]*|/\*[\s\S]*?(?:\*/|$)|N?'(?:''|[^'])*(?:'|$)|@[\p{L}_][\p{L}\p{N}_$#]*|` + identifier + String.raw`|[^\s]`, "giu"))]
+    .filter(([token]) => !token.startsWith("--") && !token.startsWith("/*"));
+  for (const [index, token] of tokens.entries()) {
+    if (!/^EXEC(?:UTE)?$/i.test(token[0])) continue;
+    let next = index + 1;
+    if (tokens[next]?.[0].startsWith("@") && tokens[next + 1]?.[0] === "=") next += 2;
+    const routine = tokens[next];
+    if (!routine || /^AS$/i.test(routine[0]) || !new RegExp("^" + identifier + "$", "u").test(routine[0])) continue;
+    const name = identifierParts(routine[0]).map((part) => "[" + part.replaceAll("]", "]]") + "]").join(".");
+    const start = routine.index + routine[0].length;
+    const args: number[] = [];
+    const separators: number[] = [];
+    let awaiting = true;
+    let depth = 0;
+    let end = sql.length;
+    for (const part of tokens.slice(next + 1)) {
+      const value = part[0];
+      if (depth === 0 && /^(?:;|\)|GO|SELECT|EXEC(?:UTE)?|SET|INSERT|UPDATE|DELETE|DECLARE|BEGIN|END|RETURN|ALTER|CREATE)$/i.test(value)) {
+        end = part.index;
+        break;
+      }
+      if (depth === 0 && value === ",") {
+        separators.push(part.index);
+        awaiting = true;
+        continue;
+      }
+      if (awaiting) {
+        args.push(part.index);
+        awaiting = false;
+      }
+      if (value === "(") depth++;
+      if (value === ")") depth--;
+    }
+    calls.push({ name, arguments: args, start, end, separators, procedure: true });
+  }
+  return calls;
+}
+
 export function registerSqlParameterHints(
   monaco: Monaco,
   resolveParameters: (identifier: string) => Promise<string[]>,
-  onContextChange: NonNullable<Parameters<Monaco["languages"]["registerInlayHintsProvider"]>[1]["onDidChangeInlayHints"]>,
 ) {
   monaco.languages.registerSignatureHelpProvider("sql", {
-    signatureHelpTriggerCharacters: ["(", ","],
+    signatureHelpTriggerCharacters: ["(", ",", " "],
     signatureHelpRetriggerCharacters: [","],
     async provideSignatureHelp(model, position, token) {
       const offset = model.getOffsetAt(position);
-      const call = sqlFunctionCalls(model.getValue()).filter((item) => item.start <= offset && offset <= item.end)
+      const call = sqlRoutineCalls(model.getValue()).filter((item) => item.start <= offset && offset <= item.end)
         .sort((a, b) => b.start - a.start)[0];
       if (!call) return null;
       const parameters = await resolveParameters(call.name);
@@ -257,36 +296,59 @@ export function registerSqlParameterHints(
       const activeParameter = Math.min(parameters.length - 1, call.separators.filter((point) => point < offset).length);
       return {
         value: { activeSignature: 0, activeParameter, signatures: [{
-          label: identifierParts(call.name).join(".") + "(" + parameters.join(", ") + ")",
+          label: identifierParts(call.name).join(".") + (call.procedure ? " " + parameters.join(", ") : "(" + parameters.join(", ") + ")"),
           parameters: parameters.map((label) => ({ label })),
         }] },
         dispose() {},
       };
     },
   });
-  return monaco.languages.registerInlayHintsProvider("sql", {
-    onDidChangeInlayHints: onContextChange,
-    async provideInlayHints(model, range, token) {
-      const calls = sqlFunctionCalls(model.getValue()).filter((call) =>
-        call.arguments.some((offset) => range.containsPosition(model.getPositionAt(offset))));
-      const names = new Map([...new Set(calls.map((call) => call.name))]
-        .map((name) => [name, resolveParameters(name)]));
+  return (editor: ReturnType<Monaco["editor"]["create"]>, onContextChange: (update: () => void) => { dispose(): void }) => {
+    const decorations = editor.createDecorationsCollection();
+    let timer: ReturnType<typeof setTimeout>;
+    let revision = 0;
+    function schedule() {
+      const current = ++revision;
+      clearTimeout(timer);
+      timer = setTimeout(() => void render(current), 160);
+    }
+    async function render(current: number) {
+      const model = editor.getModel();
+      if (!model) return;
+      const ranges = editor.getVisibleRanges();
+      const sql = model.getValue();
+      const calls = sqlRoutineCalls(sql).filter((call) =>
+        call.arguments.some((offset) => ranges.some((range) => range.containsPosition(model.getPositionAt(offset)))));
+      const names = new Map([...new Set(calls.map((call) => call.name))].map((name) => [name, resolveParameters(name)]));
       const hints = (await Promise.all(calls.map(async (call) => {
         const parameters = await names.get(call.name);
-        return call.arguments.flatMap((offset, index) => {
+        return call.arguments.flatMap((offset) => {
+          if (/^@[\p{L}_][\p{L}\p{N}_$#]*\s*=/u.test(sql.slice(offset))) return [];
+          const index = call.separators.filter((point) => point < offset).length;
+          const label = parameters?.[index];
+          if (!label) return [];
           const position = model.getPositionAt(offset);
-          return parameters?.[index] && range.containsPosition(position) ? [{
-            position,
-            label: parameters[index] + ":",
-            tooltip: parameters[index] + "\n\nTüm parametreler: " + parameters.join(", "),
-            kind: monaco.languages.InlayHintKind.Parameter,
-            paddingRight: true,
-          }] : [];
+          return [{
+            range: monaco.Range.fromPositions(position),
+            options: { description: "sql-parameter-hint", showIfCollapsed: true, before: { content: label + ": ", inlineClassName: "sql-parameter-hint", cursorStops: monaco.editor.InjectedTextCursorStops.None } },
+          }];
         });
       }))).flat();
-      return { hints: token.isCancellationRequested ? [] : hints, dispose() {} };
-    },
-  });
+      if (current === revision && editor.getModel() === model) decorations.set(hints);
+    }
+    const listeners = [
+      editor.onDidChangeModel(() => { decorations.clear(); schedule(); }),
+      editor.onDidChangeModelContent(schedule),
+      editor.onDidScrollChange((event) => { if (event.scrollTopChanged) schedule(); }),
+      onContextChange(() => { decorations.clear(); schedule(); }),
+    ];
+    editor.onDidDispose(() => {
+      revision++;
+      clearTimeout(timer);
+      listeners.forEach((listener) => listener.dispose());
+    });
+    schedule();
+  };
 }
 
 async function resolveBaseColumns(sql: string, alias: string, objects: SqlObjectMetadata[]) {

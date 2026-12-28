@@ -93,3 +93,7 @@ kbd {
 ::-webkit-scrollbar-corner { background: hsl(var(--panel)); }
 
 ul[style*="--tree-line"]::before { left: var(--tree-line); }
+
+.monaco-editor .sql-parameter-hint {
+  color: hsl(var(--muted));
+}

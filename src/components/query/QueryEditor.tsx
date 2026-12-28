@@ -11,6 +11,7 @@ import type { ConnectionRequest } from "../../types/connections";
 import { objectChildrenKey, useStudioStore } from "../../store/studio-store";
 
 let sqlLanguageConfigured = false;
+let attachSqlParameterHints: ReturnType<typeof registerSqlParameterHints> | undefined;
 const parameterCache = new WeakMap<ConnectionRequest, Map<string, Promise<string[]>>>();
 const columnCache = new WeakMap<ConnectionRequest, Map<string, Promise<string[]>>>();
 
@@ -45,13 +46,13 @@ const configureMonaco: BeforeMount = (monaco) => {
   });
   if (!sqlLanguageConfigured) {
     registerSqlCompletionProvider(monaco, () => useStudioStore.getState().autoNolock);
-    registerSqlParameterHints(monaco, async (name) => {
+    attachSqlParameterHints = registerSqlParameterHints(monaco, async (name) => {
       const { activeConnectionRequest: request, activeDatabase, databaseObjects } = useStudioStore.getState();
       const target = sqlParameterTarget(activeDatabase, name);
       if (!request || !target?.database) return [];
       const { database, identifier } = target;
       if (!identifier.includes(".") && databaseObjects[database]
-        && !databaseObjects[database].some((object) => object.kind === "function"
+        && !databaseObjects[database].some((object) => (object.kind === "function" || object.kind === "procedure")
           && ("[" + object.name.replaceAll("]", "]]") + "]").toUpperCase() === identifier.toUpperCase())) return [];
       let cached = parameterCache.get(request);
       if (!cached) {
@@ -71,16 +72,6 @@ const configureMonaco: BeforeMount = (monaco) => {
         entries.set(cacheKey, pending);
       }
       return pending;
-    }, (listener) => {
-      const unsubscribe = useStudioStore.subscribe((state, previous) => {
-        if (state.activeConnectionRequest !== previous.activeConnectionRequest
-          || state.activeDatabase !== previous.activeDatabase
-          || state.databaseObjects[state.activeDatabase] !== previous.databaseObjects[state.activeDatabase]) {
-          if (state.activeConnectionRequest) parameterCache.delete(state.activeConnectionRequest);
-          listener();
-        }
-      });
-      return { dispose: unsubscribe };
     });
     sqlLanguageConfigured = true;
   }
@@ -128,6 +119,16 @@ export function QueryEditor() {
   );
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
+    attachSqlParameterHints?.(editor, (refresh) => ({
+      dispose: useStudioStore.subscribe((state, previous) => {
+        if (state.activeConnectionRequest !== previous.activeConnectionRequest
+          || state.activeDatabase !== previous.activeDatabase
+          || state.databaseObjects !== previous.databaseObjects) {
+          if (state.activeConnectionRequest) parameterCache.delete(state.activeConnectionRequest);
+          refresh();
+        }
+      }),
+    }));
     const updateMinimap = () => {
       const { minimapMode } = useStudioStore.getState();
       const enabled = minimapMode === "always"
