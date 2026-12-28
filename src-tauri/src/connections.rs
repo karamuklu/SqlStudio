@@ -670,12 +670,12 @@ pub async fn load_function_parameters(request: ConnectionRequest, database: Stri
                 "SELECT CONVERT(nvarchar(128), p.name)
                  FROM sys.parameters p JOIN sys.objects o ON o.object_id = p.object_id
                  WHERE p.object_id = OBJECT_ID(@P1) AND p.parameter_id > 0
-                   AND o.type IN ('FN','IF','TF','FS','FT')
+                   AND o.type IN ('FN','IF','TF','FS','FT','P','PC')
                  ORDER BY p.parameter_id",
                 &[&identifier],
             ).await?.into_first_result().await
         },
-    ).await.map_err(|_| "Fonksiyon parametreleri yüklenemedi: zaman aşımı.".to_string())?
+    ).await.map_err(|_| "Nesne parametreleri yüklenemedi: zaman aşımı.".to_string())?
         .map_err(|error| error_chain(&error))?;
     Ok(rows.into_iter().filter_map(|row| row.get::<&str, _>(0).map(str::to_string)).collect())
 }
