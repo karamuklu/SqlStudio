@@ -204,3 +204,8 @@ it("tracks positional and named procedure arguments without including the next s
     .toEqual(["N'a,b'", "-1", "@Warehouse"]);
   expect(call?.end).toBe(sql.indexOf(";"));
 });
+
+it("opens trigger definitions in ALTER mode", () => {
+  expect(asAlterDefinition("-- scripted\nCREATE OR ALTER TRIGGER dbo.audit ON dbo.T AFTER UPDATE AS SELECT 1"))
+    .toBe("-- scripted\nALTER TRIGGER dbo.audit ON dbo.T AFTER UPDATE AS SELECT 1");
+});
