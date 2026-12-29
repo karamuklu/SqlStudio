@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.55]
+
+- Open the active customer profile and connect directly by double-clicking a saved connection.
+
 ## [0.2.54] - 2026-12-28
 
 - Open trigger definitions in ALTER mode.
