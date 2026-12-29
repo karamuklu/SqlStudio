@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Copy, Download, MoreHorizontal, Plus, Search, Settings2, Trash2, Upload } from "lucide-react";
 import type { ConnectionProfile } from "../../types/connections";
 
@@ -7,6 +7,7 @@ interface Props {
   selectedId: string;
   dirtyIds: Set<string>;
   onSelect: (id: string) => void;
+  onConnect: (id: string) => void;
   onAdd: () => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
@@ -18,11 +19,13 @@ interface Props {
 
 const environmentLabel: Record<string, string> = { production: "Prod", test: "Test", development: "Geliştirme", custom: "Özel" };
 
-export function ConnectionList({ profiles, selectedId, dirtyIds, onSelect, onAdd, onDuplicate, onDelete, onRename, onReorder, onImport, onTest }: Props) {
+export function ConnectionList({ profiles, selectedId, dirtyIds, onSelect, onConnect, onAdd, onDuplicate, onDelete, onRename, onReorder, onImport, onTest }: Props) {
   const [sortByName, setSortByName] = useState(true);
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
+  const selectedRow = useRef<HTMLDivElement>(null);
+  useEffect(() => { selectedRow.current?.scrollIntoView({ block: "nearest" }); }, [selectedId]);
   const importRef = useRef<HTMLInputElement>(null);
   const matching = profiles.filter((profile) => `${profile.name} ${profile.host} ${profile.database}`.toLocaleLowerCase("tr").includes(search.toLocaleLowerCase("tr")));
   const filtered = sortByName ? matching.sort((a, b) => a.name.localeCompare(b.name, "tr", { sensitivity: "base", numeric: true })) : matching;
@@ -84,12 +87,13 @@ export function ConnectionList({ profiles, selectedId, dirtyIds, onSelect, onAdd
         {filtered.map((profile) => (
           <div
             key={profile.id}
+            ref={selectedId === profile.id ? selectedRow : undefined}
             draggable={!sortByName}
             onDragStart={(event) => event.dataTransfer.setData("text/plain", profile.id)}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => { if (!sortByName) onReorder(event.dataTransfer.getData("text/plain"), profile.id); }}
             onClick={() => onSelect(profile.id)}
-            onDoubleClick={() => setEditingId(profile.id)}
+            onDoubleClick={(event) => { if (!(event.target instanceof Element && event.target.closest("button, input"))) onConnect(profile.id); }}
             onContextMenu={(event) => { event.preventDefault(); setMenuId(profile.id); onSelect(profile.id); }}
             className={`group relative flex h-9 cursor-default items-center gap-2 rounded-md px-2 text-xs ${selectedId === profile.id ? "bg-accent/15 text-foreground ring-1 ring-accent/25" : "hover:bg-elevated"}`}
           >
