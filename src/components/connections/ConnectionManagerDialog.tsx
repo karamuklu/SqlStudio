@@ -24,6 +24,8 @@ export function ConnectionManagerDialog() {
   const [loadError, setLoadError] = useState("");
   const [leftWidth, setLeftWidth] = useState(300);
   const resizing = useRef(false);
+  const confirming = useRef(false);
+  const [loadingProfiles, setLoadingProfiles] = useState(true);
 
   const selected = profiles.find((profile) => profile.id === selectedId) ?? profiles[0];
   const dirtyIds = useMemo(() => new Set(profiles.filter((profile) => JSON.stringify(profile) !== JSON.stringify(savedProfiles.find((item) => item.id === profile.id))).map((profile) => profile.id)), [profiles, savedProfiles]);
@@ -33,19 +35,23 @@ export function ConnectionManagerDialog() {
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setLoadingProfiles(true);
+    setResult(null);
+    setDatabases({});
+    const activeId = useStudioStore.getState().activeConnectionRequest?.profile.id;
     void connectionApi.load().then((loaded) => {
       if (cancelled) return;
       const normalized = loaded.length ? loaded.map((item, index) => ({ ...createConnection(index + 1), ...item, ssh: { ...createConnection().ssh, ...item.ssh } })) : [createConnection()];
       setProfiles(normalized);
       setSavedProfiles(structuredClone(normalized));
-      setSelectedId(normalized[0].id);
+      setSelectedId(normalized.find((profile) => profile.id === activeId)?.id ?? normalized[0].id);
       setLoadError("");
     }).catch((error: unknown) => {
       if (cancelled) return;
       const initial = [createConnection()];
       setProfiles(initial); setSavedProfiles([]); setSelectedId(initial[0].id);
       setLoadError(String(error));
-    });
+    }).finally(() => { if (!cancelled) setLoadingProfiles(false); });
     return () => { cancelled = true; };
   }, [open]);
 
@@ -59,9 +65,10 @@ export function ConnectionManagerDialog() {
   }, []);
 
   const requestClose = useCallback(() => {
-    if (hasChanges && !window.confirm("Kaydedilmemiş değişiklikler silinsin mi?")) return;
+    if (confirming.current) return;
+    if (!loadingProfiles && hasChanges && !window.confirm("Kaydedilmemiş değişiklikler silinsin mi?")) return;
     close();
-  }, [close, hasChanges]);
+  }, [close, hasChanges, loadingProfiles]);
 
   const addProfile = useCallback(() => {
     let index = profiles.length + 1;
@@ -81,6 +88,7 @@ export function ConnectionManagerDialog() {
   useEffect(() => {
     if (!open) return;
     const keydown = (event: KeyboardEvent) => {
+      if (confirming.current || loadingProfiles) return;
       if (event.ctrlKey && event.key.toLowerCase() === "n") { event.preventDefault(); addProfile(); }
       else if (event.key === "Delete" && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) { event.preventDefault(); if (selectedId) deleteProfile(selectedId); }
       else if (event.key === "Escape") { event.preventDefault(); requestClose(); }
@@ -88,7 +96,7 @@ export function ConnectionManagerDialog() {
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [addProfile, deleteProfile, open, requestClose, selectedId]);
+  }, [addProfile, deleteProfile, loadingProfiles, open, requestClose, selectedId]);
 
   if (!open) return null;
 
@@ -123,8 +131,8 @@ export function ConnectionManagerDialog() {
     } catch (error) { reportError(error); } finally { setBusyAction(null); }
   };
 
-  const apply = async () => {
-    if (!selected || Object.keys(errors).length) { setResult({ success: false, message: "Önce kırmızı işaretli alanları düzeltin." }); return false; }
+  const apply = async (target = selected) => {
+    if (!target || Object.keys(validateConnection(target, profiles)).length) { setResult({ success: false, message: "Önce kırmızı işaretli alanları düzeltin." }); return false; }
     try {
       await connectionApi.save(profiles);
       for (const profile of profiles) {
@@ -133,25 +141,31 @@ export function ConnectionManagerDialog() {
         else if (profile.savePassword === "never") await connectionApi.deletePassword(profile.id);
       }
       setSavedProfiles(structuredClone(profiles));
-      setResult({ success: true, durationMs: 0, serverVersion: "", serverName: selected.host, message: "Bağlantı ayarları kaydedildi." });
+      setResult({ success: true, durationMs: 0, serverVersion: "", serverName: target.host, message: "Bağlantı ayarları kaydedildi." });
       return true;
     } catch (error) { reportError(error); return false; }
   };
 
-  const confirm = async () => {
-    if (!(await apply())) return;
+  const confirm = async (id = selected?.id) => {
+    if (loadingProfiles || busyAction || confirming.current) return;
+    const target = profiles.find((profile) => profile.id === id);
+    if (!target) return;
+    confirming.current = true;
     setBusyAction("databases");
-    let available = databases[selected.id] ?? [];
+    setSelectedId(target.id);
+    const targetRequest = { profile: target, password: passwords[target.id] || undefined };
     try {
-      if (!available.length) available = await connectionApi.databases(request());
-      await activateConnection(request(), available, true);
+      if (!(await apply(target))) return;
+      const cached = databases[target.id];
+      const available = cached?.length ? cached : await connectionApi.databases(targetRequest);
+      await activateConnection(targetRequest, available, true);
+      close();
     } catch (error) {
       reportError(error);
+    } finally {
+      confirming.current = false;
       setBusyAction(null);
-      return;
     }
-    setBusyAction(null);
-    close();
   };
 
   return <div role="dialog" aria-modal="true" aria-labelledby="connection-dialog-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-5 backdrop-blur-[2px]">
@@ -162,15 +176,17 @@ export function ConnectionManagerDialog() {
         </header>
         {loadError && <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-[11px] text-amber-300">Kayıtlı bağlantılar okunamadı; yeni liste açıldı: {loadError}</div>}
         <main className="flex min-h-0 flex-1">
-          <div style={{ width: leftWidth }} className="shrink-0"><ConnectionList profiles={profiles} selectedId={selected?.id ?? ""} dirtyIds={dirtyIds} onSelect={(id) => { setSelectedId(id); setResult(null); }} onAdd={addProfile} onDuplicate={(id) => { const source = profiles.find((item) => item.id === id); if (!source) return; const copy = { ...structuredClone(source), id: crypto.randomUUID(), name: `${source.name} kopya` }; setProfiles((current) => [...current, copy]); setSelectedId(copy.id); }} onDelete={deleteProfile} onRename={(id, name) => setProfiles((current) => current.map((item) => item.id === id ? { ...item, name } : item))} onReorder={(sourceId, targetId) => { if (!sourceId || sourceId === targetId) return; setProfiles((current) => { const copy = [...current]; const from = copy.findIndex((item) => item.id === sourceId), to = copy.findIndex((item) => item.id === targetId); const [item] = copy.splice(from, 1); copy.splice(to, 0, item); return copy; }); }} onImport={(incoming) => setProfiles((current) => [...current, ...incoming])} onTest={() => void testConnection()} /></div>
+          {loadingProfiles ? <p role="status" className="p-4 text-sm text-muted">Bağlantılar yükleniyor…</p> : <>
+          <div style={{ width: leftWidth }} className="shrink-0"><ConnectionList profiles={profiles} selectedId={selected?.id ?? ""} dirtyIds={dirtyIds} onSelect={(id) => { if (confirming.current) return; setSelectedId(id); setResult(null); }} onConnect={(id) => void confirm(id)} onAdd={addProfile} onDuplicate={(id) => { const source = profiles.find((item) => item.id === id); if (!source) return; const copy = { ...structuredClone(source), id: crypto.randomUUID(), name: `${source.name} kopya` }; setProfiles((current) => [...current, copy]); setSelectedId(copy.id); }} onDelete={deleteProfile} onRename={(id, name) => setProfiles((current) => current.map((item) => item.id === id ? { ...item, name } : item))} onReorder={(sourceId, targetId) => { if (!sourceId || sourceId === targetId) return; setProfiles((current) => { const copy = [...current]; const from = copy.findIndex((item) => item.id === sourceId), to = copy.findIndex((item) => item.id === targetId); const [item] = copy.splice(from, 1); copy.splice(to, 0, item); return copy; }); }} onImport={(incoming) => setProfiles((current) => [...current, ...incoming])} onTest={() => void testConnection()} /></div>
           <div onPointerDown={() => { resizing.current = true; }} className="w-1 shrink-0 cursor-col-resize bg-border transition hover:bg-accent" />
           {selected ? <ConnectionForm profile={selected} password={passwords[selected.id] ?? ""} errors={errors} instances={instances} databases={databases[selected.id] ?? []} busyAction={busyAction} onChange={updateSelected} onPasswordChange={(password) => setPasswords((current) => ({ ...current, [selected.id]: password }))} onDiscoverInstances={() => void discoverInstances()} onLoadDatabases={() => void loadDatabases()} /> : <div className="flex flex-1 items-center justify-center text-xs text-muted">Yeni bir bağlantı ekleyin.</div>}
+          </>}
         </main>
         <footer className="flex min-h-14 shrink-0 items-center gap-3 border-t border-border bg-panel px-4 py-2">
-          <button type="button" disabled={!selected || busyAction !== null} onClick={() => void testConnection()} className="inline-flex items-center gap-2 text-xs font-medium text-accent hover:underline disabled:opacity-50">{busyAction === "test" && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}Bağlantıyı test et</button>
+          <button type="button" disabled={loadingProfiles || !selected || busyAction !== null} onClick={() => void testConnection()} className="inline-flex items-center gap-2 text-xs font-medium text-accent hover:underline disabled:opacity-50">{busyAction === "test" && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}Bağlantıyı test et</button>
           {result && <div className={`flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] ${result.success ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>{result.success ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 shrink-0" />}<span className="max-w-[430px] truncate" title={result.message}>{result.message}{"durationMs" in result && result.durationMs > 0 ? ` ${result.durationMs} ms · SQL Server ${result.serverVersion}` : ""}</span></div>}
           <span className="ml-auto text-[10px] text-muted">Microsoft SQL Server</span>
-          <button type="button" onClick={requestClose} className="dialog-button">İptal</button><button type="button" disabled={!hasChanges || !selected} onClick={() => void apply()} className="dialog-button disabled:opacity-40">Uygula</button><button id="connection-ok" type="button" disabled={!selected} onClick={() => void confirm()} className="dialog-button border-accent bg-accent text-accent-foreground hover:bg-accent/90">Tamam</button>
+          <button type="button" onClick={requestClose} className="dialog-button">İptal</button><button type="button" disabled={loadingProfiles || busyAction !== null || !hasChanges || !selected} onClick={() => void apply()} className="dialog-button disabled:opacity-40">Uygula</button><button id="connection-ok" type="button" disabled={loadingProfiles || busyAction !== null || !selected} onClick={() => void confirm()} className="dialog-button border-accent bg-accent text-accent-foreground hover:bg-accent/90">Tamam</button>
         </footer>
       </div>
     </div>
