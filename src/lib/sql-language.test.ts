@@ -209,3 +209,11 @@ it("opens trigger definitions in ALTER mode", () => {
   expect(asAlterDefinition("-- scripted\nCREATE OR ALTER TRIGGER dbo.audit ON dbo.T AFTER UPDATE AS SELECT 1"))
     .toBe("-- scripted\nALTER TRIGGER dbo.audit ON dbo.T AFTER UPDATE AS SELECT 1");
 });
+
+it("suggests STOKKODU for the outer alias while correcting a mistyped column in INSERT SELECT", async () => {
+  const sql = "INSERT INTO TBLDEPHAR (STOKKODU) SELECT A.STOKKODU FROM TBLDEPHAR A WITH (NOLOCK) WHERE EXISTS (SELECT 1 FROM NTS_WM_SAYIM N WHERE N.STOK_KODU = A.STOK_KODU)";
+  const offset = sql.lastIndexOf("A.STOK_KODU") + "A.STOK_KODU".length;
+  const objects = [{ schema: "dbo", name: "TBLDEPHAR", kind: "table" as const, columns: ["STOKKODU", "HUCREKODU"] }];
+  const { columns } = await resolveCompletionColumns(sql, "A", objects, offset);
+  expect(rankSqlCompletions(columns, "STOK_KODU", (column) => column)).toEqual(["STOKKODU"]);
+});
