@@ -337,23 +337,47 @@ async function analyzeSql(sql: string, lookup: ColumnLookup, visit?: ScopeVisito
   const groups: SqlToken[][] = [];
   let group: SqlToken[] = [];
   let depth = 0;
+  let caseDepth = 0;
+  let hasSelect = false;
+  const statementStarts = new Set(["INSERT", "UPDATE", "DELETE", "MERGE", "EXEC", "EXECUTE", "DECLARE", "SET", "IF", "WHILE", "BEGIN", "END", "ELSE", "RETURN", "PRINT", "THROW"]);
   for (const token of tokens) {
     const word = token[0].toUpperCase();
-    if (depth === 0 && (word === ";" || word === "GO" || (word === "SELECT" && group.length && group[0][0].toUpperCase() !== "WITH" && !/^(UNION|ALL|INTERSECT|EXCEPT)$/i.test(group.at(-1)![0]) && /\r?\n[ \t]*\r?\n/.test(sql.slice(group.at(-1)!.index + group.at(-1)![0].length, token.index))))) {
-      groups.push(group);
+    const previous = group.at(-1)?.[0].toUpperCase();
+    const topLevel = depth === 0 && caseDepth === 0;
+    const lineStart = word === "GO" ? sql.lastIndexOf("\n", token.index - 1) + 1 : 0;
+    const lineEnd = word === "GO" ? sql.indexOf("\n", token.index) : 0;
+    const go = word === "GO" && /^[ \t]*GO(?:[ \t]+\d+)?[ \t]*(?:--[^\r\n]*)?\r?$/i.test(
+      sql.slice(lineStart, lineEnd === -1 ? sql.length : lineEnd),
+    );
+    const delimiter = topLevel && (word === ";" || go);
+    const newSelect = topLevel && word === "SELECT" && hasSelect
+      && !["UNION", "ALL", "INTERSECT", "EXCEPT"].includes(previous ?? "");
+    if (delimiter || newSelect || (topLevel && statementStarts.has(word) && previous !== "FOR")) {
+      if (group.length) groups.push(group);
       group = [];
-      if (word !== "SELECT") continue;
+      hasSelect = false;
+      if (delimiter) continue;
     }
-    group.push(token);
+    if (group.length || (topLevel && (word === "SELECT" || word === "WITH"))) group.push(token);
+    if (depth === 0 && word === "SELECT") hasSelect = true;
     if (word === "(") depth++;
-    if (word === ")") depth--;
+    if (word === ")" && depth > 0) depth--;
+    if (word === "CASE") caseDepth++;
+    if (word === "END" && caseDepth > 0) caseDepth--;
   }
   groups.push(group);
   const columnsBySource = new Map<string, Promise<readonly string[]>>();
   for (const statement of groups) {
     if (!["SELECT", "WITH"].includes(statement[0]?.[0].toUpperCase())) continue;
     const raw = sql.slice(statement[0].index, statement.at(-1)!.index + statement.at(-1)![0].length);
-    if (raw.includes('"') || /\/\*[\s\S]*\/\*/.test(raw) || sqlDiagnostics(raw).length) continue;
+    if (raw.includes('"') || /\/\*[\s\S]*\/\*/.test(raw)) continue;
+    const syntax = sqlDiagnostics(raw);
+    if (syntax.length && (!visit || syntax.some((issue) => raw[issue.offset] !== "("))) continue;
+    if (syntax.length) {
+      const end = statement.at(-1)!.index + statement.at(-1)![0].length;
+      const closing = Object.assign([")"], { index: end }) as SqlToken;
+      statement.push(...syntax.map(() => closing));
+    }
     await inspectQuery(statement, new Map(), lookup, issues, columnsBySource, new Map(), visit);
   }
   return issues.sort((a, b) => a.offset - b.offset);
