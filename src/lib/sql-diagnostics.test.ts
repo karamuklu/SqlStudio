@@ -92,3 +92,26 @@ it("does not leak aliases between UNION arms", async () => {
   const sql = "SELECT a.ID FROM A a UNION ALL\n\nSELECT b.ID, a.ID FROM B b";
   expect((await sqlNameDiagnostics(sql, async () => ["ID"])).map(issue => sql.slice(issue.offset, issue.offset + issue.length))).toEqual(["a.ID"]);
 });
+
+it("resolves correlated aliases and marks invalid columns inside repeated INSERT SELECT blocks", async () => {
+  const sql = `IF @enabled = 'E'
+BEGIN
+  INSERT INTO TBLDEPHAR (STOKKODU)
+  SELECT A.STOKKODU FROM TBLDEPHAR A WITH (NOLOCK)
+  WHERE A.STOKKODU IN (SELECT N.STOK_KODU FROM NTS_WM_SAYIM N WHERE N.STOK_KODU = A.STOK_KODU)
+  INSERT INTO TBLDEPHAR (STOKKODU)
+  SELECT Z.STOKKODU FROM TBLDEPHAR Z
+END`;
+  const offset = sql.indexOf("A.STOK_KODU") + 4;
+  const scope = await sqlScopedAliases(sql, offset);
+  expect(scope?.get("A")?.source).toBe("TBLDEPHAR");
+  expect(scope?.get("N")?.source).toBe("NTS_WM_SAYIM");
+  expect(scope?.has("Z")).toBe(false);
+  const issues = await sqlNameDiagnostics(sql, async (_, alias) => alias === "N" ? ["STOK_KODU"] : ["STOKKODU"]);
+  expect(issues.map((issue) => sql.slice(issue.offset, issue.offset + issue.length))).toEqual(["A.STOK_KODU"]);
+});
+
+it("keeps outer aliases available while typing an unfinished correlated subquery", async () => {
+  const sql = "INSERT INTO T(ID) SELECT a.ID FROM T a WHERE EXISTS (SELECT 1 FROM S s WHERE s.ID = a.";
+  expect((await sqlScopedAliases(sql, sql.length))?.get("A")?.source).toBe("T");
+});

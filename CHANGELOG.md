@@ -4,6 +4,10 @@ All notable changes to this project will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.2.56]
+
+- Resolve correlated aliases and diagnose invalid columns in INSERT SELECT statements inside SQL blocks.
+
 ## [0.2.55]
 
 - Open the active customer profile and connect directly by double-clicking a saved connection.
